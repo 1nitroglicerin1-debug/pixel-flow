@@ -1,43 +1,67 @@
-import {beltLimit,lapTime,spacing,cooldown,slots} from './config.js'
-import {initial,steps,fire,dead,exposed,solve,ray,locked} from './solver.js'
+import {beltLimit,spacing,slots} from './config.js'
+import {initial,steps,fire,dead,exposed,solve,ray,locked,pair,lapFrames,gapFrames} from './solver.js'
 
 export class Engine{
  constructor(level,emit=()=>{}){
   this.level=level
   this.s=initial(level)
   this.limit=beltLimit(level.chapter)
+  this.clearedSlots=false
   this.elapsed=Infinity
+  this.reserved=null
   this.accumulator=0
   this.emit=emit
   this.active=[]
   this.count=this.total=this.s.cells.filter(Boolean).length
-  this.hint=level.id<2?solve(this.s)[0]:null
+  this.hint=!level.wave && level.id<2?solve(this.s)[0]:null
   this.magnet=false
   this.status='play'
  }
- get ready(){
-  const end=steps(this.s.n)
-  return this.status==='play' && this.active.length<this.limit && this.elapsed>=cooldown &&
-   this.active.every(g=>g.pos>=spacing*end && g.pos<=(1-spacing)*end)
+ get occupancy(){return this.active.length+Number(!!this.reserved)}
+ get ready(){return this.status==='play' && !this.reserved && this.canStart()}
+ canStart(){
+  return this.active.length<this.limit && this.elapsed>=gapFrames &&
+   this.active.every(g=>g.frame<=(1-spacing)*lapFrames)
+ }
+ send(g){
+  this.elapsed=0
+  this.active.push({...g,hidden:false,linkId:null,shotsThisLap:0,frame:0,pos:0,recoil:0})
+  this.emit('launch',{uid:g.uid})
  }
  launch(uid){
   if(!this.ready)return false
   const {park,lanes}=this.s
   const source=[park,...lanes].find(q=>q.some(g=>g.uid===uid))
   if(!source)return false
-  const i=source.findIndex(g=>g.uid===uid)
+  const index=source.findIndex(g=>g.uid===uid),g=source[index]
+  let group=[g]
   if(source!==park){
-   if(locked(this.s,source[i]) || (i && !this.magnet))return false
+   if(locked(this.s,g) || (index && !this.magnet))return false
+   if(g.linkId){
+    if(this.magnet){
+     const id=g.linkId
+     for(const p of lanes.flat())if(p.linkId===id)p.linkId=null
+    }else{
+     group=pair(this.s,g)
+     if(!group || this.occupancy+2>this.limit){
+      this.emit('blocked',{linkId:g.linkId})
+      return false
+     }
+    }
+   }
    this.magnet=false
-  }
-  const [g]=source.splice(i,1)
-  if(source!==park && source.length)source[0].hidden=false
+   for(const q of lanes){
+    const i=q.findIndex(p=>group.includes(p))
+    if(i<0)continue
+    q.splice(i,1)
+    if(q.length)q[0].hidden=false
+   }
+  }else park.splice(index,1)
   this.s.grace=false
-  this.elapsed=0
-  this.active.push({...g,hidden:false,pos:0,recoil:0})
   this.hint=null
   this.pending=false
-  this.emit('launch')
+  if(group.length===2)this.reserved={...group[1],linkId:null}
+  this.send(group[0])
   return true
  }
  boost(type){
@@ -52,27 +76,30 @@ export class Engine{
   }
   if(type==='magnet')this.magnet=true
   if(type==='hint'){
-   if(this.active.length){this.pending=true;return 'wait'}
+   if(this.occupancy){this.pending=true;return 'wait'}
    this.hint=solve(s,1800,performance.now()+95)?.[0]
    if(this.hint==null)return 'none'
   }
   if(type==='shuffle'){
    const open=exposed(s)
-   const all=s.lanes.flat().map(g=>({...g,rank:(locked(s,g)?2:0)+Math.random()+(open.has(g.c)?0:1)}))
+   const all=s.lanes.flat().filter(g=>!g.linkId).map(g=>({...g,rank:(locked(s,g)?2:0)+Math.random()+(open.has(g.c)?0:1)}))
    all.sort((a,b)=>a.rank-b.rank)
-   s.lanes=s.lanes.map(()=>[])
-   all.forEach((g,i)=>{
-    const lane=s.lanes[i%s.lanes.length]
-    g.hidden=!!lane.length && g.hidden
-    lane.push(g)
-   })
+   // Anchor both endpoints. Deal loose guns across rows, preserving lane lengths.
+   let k=0
+   for(let i=0;k<all.length;i++)for(const q of s.lanes){
+    if(!q[i] || q[i].linkId)continue
+    const g=all[k++]
+    g.hidden=i>0 && g.hidden
+    q[i]=g
+   }
   }
  }
  rescue(){
-  if(this.status!=='lost')return
+  if(this.status!=='lost' || this.level.wave && this.clearedSlots)return
   const s=this.s
   if(s.capacity===slots)s.capacity++
   else{
+   this.clearedSlots=true
    const edge=[s.park.shift(),s.park.pop()]
    const queues=[...s.lanes].sort((a,b)=>a.length-b.length)
    edge.forEach((g,i)=>queues[i].unshift({...g,pos:0,recoil:0}))
@@ -98,16 +125,17 @@ export class Engine{
   }
  }
  tick(dt){
-  if(this.level.chapter===3)for(const q of this.s.lanes)for(const g of q)if(g.flash>0)g.flash-=dt
-  this.elapsed+=dt
+  if(this.level.chapter>=2)for(const q of this.s.lanes)for(const g of q)if(g.flash>0)g.flash-=dt
+  this.elapsed++
   const s=this.s, end=steps(s.n)
   for(const g of [...this.active]){
    g.recoil=Math.max(0,g.recoil-dt*6)
    const prev=g.pos
-   g.pos+=dt*end/lapTime
+   g.pos=++g.frame*end/lapFrames
    for(let j=Math.max(1,Math.floor(prev)+1);j<=g.pos && j<end && g.ammo;j++){
     const i=fire(s,g,j)
     if(i<0)continue
+    g.shotsThisLap++
     g.recoil=1
     if(!s.cells[i]){
      this.count--
@@ -128,13 +156,19 @@ export class Engine{
       return this.finish('lost')
      }
      s.park.push(g)
-     this.emit('park')
+     if(g.shotsThisLap===0)this.emit('miss',{slot:s.park.length-1,uid:g.uid})
+     else this.emit('park')
      if(s.park.length===s.capacity-1)this.emit('warn')
     }
    }
    if(!this.count)return this.finish('win')
   }
-  if(!this.active.length){
+  if(this.reserved && this.canStart()){
+   const gun=this.reserved
+   this.reserved=null
+   this.send(gun)
+  }
+  if(!this.occupancy){
    if(dead(s))return this.finish('lost')
    if(this.pending){
     const message=this.boost('hint')

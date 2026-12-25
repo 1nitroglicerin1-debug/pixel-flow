@@ -1,5 +1,6 @@
 """Playwright test. Start the server on 127.0.0.1:8071 before running."""
 import asyncio
+import os
 from pathlib import Path
 from playwright.async_api import async_playwright
 
@@ -13,15 +14,24 @@ async def scenario(browser,w,h):
     errors=[]
     p.on('pageerror',lambda e: errors.append(str(e)))
     p.on('console',lambda e: errors.append(e.text) if e.type=='error' else None)
-    await p.goto(URL)
+    response=await p.goto(URL)
+    assert '<title>Пиксель-Поток</title>' in await response.text()
+    assert await p.title()=='Пиксель-Поток'
 
     async def attach():
         # Keep observation in a private Playwright handle. No window globals or state writes.
-        return await p.evaluate_handle("""async()=>{
+        return await asyncio.wait_for(p.evaluate_handle("""async()=>{
           const {UI}=await import('/js/ui.js')
           const {Engine}=await import('/js/engine.js')
           const draw=UI.prototype.draw,boost=Engine.prototype.boost
-          const view={}
+          const view={overflow:0,events:[],launches:[]}
+          const effect=(await import('/js/renderer.js')).Renderer.prototype
+          const original=effect.effect
+          effect.effect=function(type,data){
+            if(type==='miss' || type==='blocked')view.events.push({type,...data})
+            if(type==='launch')view.launches.push(view.e.active.at(-1).uid)
+            original.call(this,type,data)
+          }
           Engine.prototype.boost=function(type){
             const t=performance.now(),result=boost.call(this,type)
             if(type==='hint')view.duration=performance.now()-t
@@ -30,11 +40,14 @@ async def scenario(browser,w,h):
           return new Promise(resolve=>{
             UI.prototype.draw=function(...args){
               draw.apply(this,args)
+              if(this.hits.some(b=>b.x<-.01 || b.y<-.01 || b.x+b.w>innerWidth+.01 || b.y+b.h>innerHeight+.01))view.overflow++
               view.e=args[0];view.ui=this;view.progress=args[3]
               resolve(view)
             }
+            // Also observe a page between animation frames after reload.
+            dispatchEvent(new Event('resize'))
           })
-        }""")
+        }"""),timeout=15)
 
     async def wait(expr):
         await p.wait_for_function('v=>'+expr,arg=v,timeout=20000)
@@ -54,13 +67,132 @@ async def scenario(browser,w,h):
         await click('level',i)
         await wait(f'v.e.level.id==={i}')
 
+    async def finish_lap():
+        # Advance fixed ticks through the real engine, without waiting 3.45s per tap.
+        await v.evaluate("v=>{v.e.update(5);dispatchEvent(new Event('resize'))}")
+
+    async def solve_current():
+        path=await v.evaluate("async v=>(await import('/js/solver.js')).solve(v.e.s)")
+        assert path
+        for uid in path:
+            await click('launch',uid)
+            await finish_lap()
+        await wait("v.ui.modal==='win'")
+
+    async def reload_with(saved):
+        nonlocal v
+        assert await v.evaluate("v=>v.overflow===0")
+        await p.evaluate("([key,data])=>localStorage.setItem(key,JSON.stringify(data))",[KEY,saved])
+        await p.reload()
+        v=await attach()
+
     v=await attach()
     assert await p.evaluate("""['Width','Height'].every(k=>document.documentElement['scroll'+k]<=document.documentElement['client'+k])""")
+    create_ms=await v.evaluate("""async()=>{
+      const {levels}=await import('/js/levels.js'),{Engine}=await import('/js/engine.js')
+      const durations=[]
+      for(const level of levels){
+        new Engine(level)
+        const t=performance.now()
+        for(let i=0;i<20;i++)new Engine(level)
+        durations.push((performance.now()-t)/20)
+      }
+      return Math.max(...durations)
+    }""")
+    assert create_ms<2,create_ms
+    gen_avg,gen_max=await v.evaluate("""async()=>{
+      const {generateWave}=await import('/js/endless.js')
+      const times=[]
+      for(let w=1;w<=50;w++){
+        const start=performance.now()
+        generateWave(777,w)
+        times.push(performance.now()-start)
+      }
+      return [times.reduce((a,b)=>a+b)/times.length,Math.max(...times)]
+    }""")
+    assert gen_avg<40 and gen_max<150,(gen_avg,gen_max)
+    # Check rendered text bounds against HUD controls for every title and motif.
+    collisions=await v.evaluate("""async v=>{
+      const {UI}=await import('/js/ui.js'),{Engine}=await import('/js/engine.js')
+      const {levels}=await import('/js/levels.js'),{generateWave}=await import('/js/endless.js')
+      const ui=new UI(v.ui.r,v.ui.l),ctx=v.ui.r.canvas.getContext('2d')
+      const conflicts=[],texts=[],fill=ctx.fillText
+      const overlaps=(a,b)=>a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h
+      ctx.fillText=function(text,x,y,...rest){
+        const m=this.measureText(text),t=this.getTransform()
+        const a=t.transformPoint({x:x-m.actualBoundingBoxLeft,y:y-m.actualBoundingBoxAscent})
+        const b=t.transformPoint({x:x+m.actualBoundingBoxRight,y:y+m.actualBoundingBoxDescent})
+        if(a.y<ui.scale*(innerWidth<500?48:78))texts.push({text,x:a.x,y:a.y,w:b.x-a.x,h:b.y-a.y})
+        fill.call(this,text,x,y,...rest)
+      }
+      try{
+        for(const level of [...levels,...Array.from({length:6},(_,i)=>generateWave(777,12340+i))]){
+          texts.length=0
+          ui.draw(new Engine(level),0,0,{...v.progress,endlessBestWave:12345})
+          const controls=ui.hits.filter(b=>['map','campaign','endless','sound','reset'].includes(b.action))
+          if(controls.length!==4)throw Error('HUD controls')
+          for(const [i,a] of controls.entries())if(controls.slice(i+1).some(b=>overlaps(a,b)))conflicts.push(a)
+          for(const [i,a] of texts.entries()){
+            if(a.x<0 || a.x+a.w>innerWidth || a.y<0 || texts.slice(i+1).some(b=>overlaps(a,b)))conflicts.push(a)
+            if(controls.some(b=>overlaps(a,b) && !(b.action==='endless' && a.text===ui.l.endless ||
+              b.action==='campaign' && a.text===ui.l.campaign)))conflicts.push(a)
+          }
+        }
+      }finally{ctx.fillText=fill;dispatchEvent(new Event('resize'))}
+      return conflicts
+    }""")
+    assert not collisions,(w,collisions[:3])
+    await click('endless')
+    await wait('v.e.level.wave===1')
+    await click('campaign')
+    await wait('v.e.level.id===0')
     await click('map')
-    for i in range(4):
+    assert await v.evaluate("v=>v.ui.hits.filter(b=>b.action==='page').length===7")
+    if mobile:
+        cdp=await p.context.new_cdp_session(p)
+        for action,y in [('touchStart',h*.65),('touchMove',h*.45),('touchEnd',None)]:
+            await cdp.send('Input.dispatchTouchEvent',dict(type=action,touchPoints=[] if not y else [dict(x=w/2,y=y)]))
+    else:
+        await p.mouse.move(w/2,h/2)
+        await p.mouse.wheel(0,350)
+    await wait("v.ui.modal==='map' && v.ui.mapY>50")
+    seen=set()
+    for i in range(7):
         await click('page',i)
-        assert await v.evaluate("v=>v.ui.hits.filter(b=>b.action==='level').length===10 && v.progress.unlocked===0")
-    await click('close')
+        cards=await v.evaluate("""v=>v.ui.hits.filter(b=>b.action==='level' && b.h>=88*v.ui.mapScale).map(b=>b.value)""")
+        assert set(range(i*10,i*10+10))<=set(cards),(w,i,cards)
+        seen.update(cards)
+    assert seen==set(range(70))
+    assert await v.evaluate('v=>v.progress.unlocked===0')
+    await click('level',69)
+    await wait('v.e.level.id===69')
+    for i in [44,40]:
+        await load_level(i)
+    # First linked pair starts at unequal depths. Check both endpoints by uid.
+    left,cover,right=await v.evaluate("v=>[v.e.s.lanes[0][0].uid,v.e.s.lanes[1][0].uid,v.e.s.lanes[1][1].uid]")
+    before=await v.evaluate("v=>JSON.stringify(v.e.s)")
+    await click('launch',left)
+    assert before==await v.evaluate("v=>JSON.stringify(v.e.s)")
+    assert await v.evaluate("v=>v.events.at(-1)?.type==='blocked' && v.e.occupancy===0")
+    await click('launch',cover)
+    await wait('v.e.ready && !v.e.occupancy')
+    await click('launch',right)
+    assert await v.evaluate('v=>v.e.occupancy===2 && !!v.e.reserved && !v.e.ready')
+    await wait('!v.e.reserved')
+    assert await v.evaluate("v=>v.launches.slice(-2)")==[left,right]
+    assert await v.evaluate("v=>v.e.active.every(g=>!g.linkId)")
+    await click('reset')
+    await click('shuffle')
+    assert await v.evaluate("v=>v.e.s.lanes.map(q=>q.filter(g=>g.linkId).map(g=>g.uid))")==[[left],[right],[],[]]
+    await click('magnet')
+    await click('launch',right)
+    assert await v.evaluate("""(v,uid)=>!v.e.magnet && v.launches.at(-1)===uid && !v.e.reserved &&
+        !v.e.s.lanes.flat().some(g=>g.linkId)""",right)
+    await load_level(1)
+    await click('launch',0)
+    await wait("v.e.s.park.length===1")
+    assert await v.evaluate("""v=>v.e.s.park[0].shotsThisLap===0 &&
+        v.events.some(f=>f.type==='miss' && f.slot===0 && f.uid===0)""")
     for i in [11,34,0]:
         await load_level(i)
     assert await v.evaluate('v=>!v.progress.completed.length')
@@ -78,13 +210,14 @@ async def scenario(browser,w,h):
     await wait("v.ui.modal==='win'")
     assert await p.evaluate("key=>JSON.parse(localStorage.getItem(key)).completed.join(',')==='0'",KEY)
     await click('level',1)
+    assert await v.evaluate('v=>v.overflow===0')
     await p.reload()
     v=await attach()
     assert await v.evaluate("v=>v.e.level.id===1 && v.progress.unlocked===1")
 
     # Five blocked guns, with the final two in transit simultaneously.
     await load_level(9)
-    for index,lane in enumerate([0,0,0,0,2]):
+    for index,lane in enumerate([0,0,0,0,1]):
         if index==3:
             await wait("v.e.s.park.length===3")
         await wait('v.e.ready')
@@ -96,11 +229,11 @@ async def scenario(browser,w,h):
     await click('rescue')
     await wait("v.e.status==='play' && v.e.s.capacity===5")
     assert before==await v.evaluate("v=>[v.e.s.park[4].uid,v.e.count,v.e.s.lanes.flat().length]")
-    uid=await v.evaluate("v=>v.e.s.lanes[1][0].uid")
+    uid=await v.evaluate("v=>v.e.s.lanes[2][0].uid")
     await click('launch',uid)
     await wait("v.e.count<v.e.total")
 
-    await load_level(34)
+    await load_level(69)
     await click('hint')
     await wait('v.e.hint!=null')
     ms=await v.evaluate('v=>v.duration')
@@ -109,27 +242,110 @@ async def scenario(browser,w,h):
     await click('hint')
     await p.locator('dialog button').click()
     assert await v.evaluate('v=>v.progress.charges.hint===0')
+    assert await v.evaluate('v=>v.overflow===0')
+    # Campaign progress and the running wave are independent.
+    await click('endless')
+    await wait("v.e.level.wave===1 && v.e.limit===3")
+    seed=await v.evaluate('v=>v.progress.endlessCurrentRun.runSeed')
+    await solve_current()
+    assert await v.evaluate("v=>v.progress.endlessBestWave===1 && v.progress.completed.join(',')==='0'")
+    await click('nextWave')
+    await wait("v.e.level.wave===2")
+    wave2=await v.evaluate("v=>v.e.level")
+    assert await v.evaluate('v=>v.overflow===0')
+    await p.reload()
+    v=await attach()
+    assert wave2==await v.evaluate("v=>v.e.level")
+    saved=await p.evaluate("key=>JSON.parse(localStorage.getItem(key))",KEY)
+    assert saved['endlessBestWave']==1 and saved['endlessCurrentRun']==dict(runSeed=seed,wave=2)
+    await click('map')
+    await click('campaign')
+    assert await v.evaluate("v=>v.e.level.id===69")
+    await click('map')
+    await click('endless')
+    assert wave2==await v.evaluate("v=>v.e.level")
+
+    async def fill_parking():
+        for _ in range(4):
+            uid=await v.evaluate("v=>v.e.s.lanes[0][0].uid")
+            await click('launch',uid)
+            await finish_lap()
+        await wait("v.ui.modal==='lost'")
+
+    await fill_parking()
+    await click('rescue')
+    await wait("v.e.status==='play' && v.e.s.capacity===5")
+    uid=await v.evaluate("v=>v.e.s.lanes[0][0].uid")
+    await click('launch',uid)
+    await finish_lap()
+    await wait("v.ui.modal==='lost' && v.e.s.park.length===5")
+    await click('rescue')
+    await wait("v.e.status==='play' && v.e.s.park.length===3 && v.e.clearedSlots")
+    await click('reset')
+    await fill_parking()
+    await click('restartRun')
+    assert await v.evaluate("""(v,seed)=>v.e.level.wave===1 && v.progress.endlessBestWave===1 &&
+        v.progress.endlessCurrentRun.runSeed!==seed""",seed)
+
+    # A late save exercises a 14x14 board with every mechanic and fresh charges.
+    saved.update(endlessCurrentRun=dict(runSeed=777,wave=35),endlessBestWave=34,
+                 charges=dict(hint=1,extra=1,shuffle=1,magnet=1))
+    await reload_with(saved)
+    assert await v.evaluate('v=>v.e.s.n===14 && v.e.level.wave===35')
+    await click('hint')
+    await wait('v.e.hint!=null')
+    endless_ms=await v.evaluate('v=>v.duration')
+    assert endless_ms<150
+    await click('extra')
+    assert await v.evaluate("v=>v.e.s.capacity===5")
+    await click('shuffle')
+    assert await v.evaluate("v=>v.e.s.lanes.flat().filter(g=>g.linkId===1).length===2")
+    await click('magnet')
+    uid=await v.evaluate("v=>v.e.s.lanes.find(q=>q[1] && !q[1].lock)[1].uid")
+    await click('launch',uid)
+    assert await v.evaluate("(v,uid)=>!v.e.magnet && v.launches.at(-1)===uid",uid)
+    assert await v.evaluate("v=>Object.values(v.progress.charges).every(n=>n===0)")
     # Simulate the release flag in this isolated browser context only.
     async def release(route):
         source=Path('js/config.js').read_text(encoding='utf-8').replace('UNLOCK_ALL_FOR_TESTING: true','UNLOCK_ALL_FOR_TESTING: false')
         await route.fulfill(content_type="text/javascript",body=source)
     await p.route('**/js/config.js',release)
-    await p.reload()
-    v=await attach()
+    await reload_with(saved)
     assert await v.evaluate('v=>v.e.level.id===1')
     await click('map')
     assert await v.evaluate("v=>v.ui.hits.filter(b=>b.action==='level').length===2")
-    await click('page',3)
+    await click('page',6)
     assert await v.evaluate("v=>!v.ui.hits.some(b=>b.action==='level')")
+    assert await v.evaluate('v=>v.overflow===0')
+    await reload_with(dict(level=0,mode='endless',completed=[]))
+    assert await v.evaluate("v=>v.e.level.id===0")
+    await click('map')
+    assert await v.evaluate("v=>!v.ui.hits.some(b=>b.action==='endless')")
+    await reload_with(dict(level=9,completed=list(range(9))))
+    await click('endlessLocked')
+    assert await v.evaluate("v=>v.e.level.id===9 && v.ui.notice==='endlessLocked' && !v.ui.modal")
+    await click('map')
+    assert await v.evaluate("v=>!v.ui.hits.some(b=>b.action==='endless')")
+    await click('close')
+    await solve_current()
+    assert await v.evaluate("v=>v.ui.justUnlocked && v.progress.completed.includes(9)")
+    await click('level',10)
+    await click('endless')
+    assert await v.evaluate("v=>v.e.level.wave===1 && v.progress.completed.includes(9) && v.overflow===0")
     assert not errors,errors
-    print(w,h,'PASS','hint ms',round(ms,2),'errors',len(errors),flush=True)
+    print(w,h,'PASS map 7/70, pair, boosters, miss, rewarded, title; create ms',round(create_ms,3),'hint 70 ms',round(ms,2),'endless save/unlock PASS, generation avg/max ms',round(gen_avg,3),round(gen_max,2),'hint wave 35 ms',round(endless_ms,2),'errors',len(errors),'overflow 0',flush=True)
     await p.close()
 
 async def main():
+    # Keep Chromium's temporary profiles under the project root.
+    for name in ('TEMP','TMP','TMPDIR'):
+        os.environ[name]=str(Path.cwd())
     async with async_playwright() as pw:
         browser=await pw.chromium.launch(args=['--disable-background-networking'])
-        await asyncio.gather(*(scenario(browser,w,h) for w,h in
-            [(360,640),(390,844),(1280,720),(1920,1080)]))
-        await browser.close()
+        try:
+            await asyncio.wait_for(asyncio.gather(*(scenario(browser,w,h) for w,h in
+                [(360,640),(390,844),(1280,720),(1920,1080)])),timeout=210)
+        finally:
+            await browser.close()
 
 asyncio.run(main())

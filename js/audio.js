@@ -46,6 +46,10 @@ export class Effects{
   }
   if(name==='unlock')tone(450,1320,.22,.35,'triangle')
   if(name==='launch')tone(250,980,.09,.3,'triangle')
+  if(name==='miss'){
+   tone(205,61,.19,.68,'triangle')
+   tone(144,54,.16,.48,'sine',.085)
+  }
   if(name==='park')tone(440,120,.18,.4,'triangle')
   if(name==='warn' || name==='lost'){
    tone(320,270,.18);tone(320,210,.25,.3,'sine',.21)

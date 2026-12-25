@@ -1,4 +1,4 @@
-import {slots} from './config.js'
+import {slots,lapTime,spacing,cooldown} from './config.js'
 
 export function field(level){
  const {rows,armor}=level
@@ -41,31 +41,57 @@ export function initial(level){
  const board=field(level)
  let uid=0
  const lanes=level.queue.map(q=>q.split(' ').map(token=>{
-  const [,mask,c,a,lock]=token.match(/^(\??)([A-Z])(\d+)(?:@(\d+))?$/)
-  return {uid:uid++,hidden:!!mask,c,ammo:Number(a),lock:Number(lock||0)}
+  const [,mask,c,a,lock,link]=token.match(/^(\??)([A-Z])(\d+)(?:@(\d+))?(?:~(\d+))?$/)
+  return {uid:uid++,hidden:!!mask,c,ammo:Number(a),lock:Number(lock||0),linkId:link?Number(link):null}
  }))
  return {...board,lanes,park:[],capacity:slots,removed:0}
 }
 export const locked=(s,g)=>g.lock>s.removed
+export const lapFrames=Math.round(60*lapTime)
+export const gapFrames=Math.ceil(Math.max(cooldown*60,spacing*lapFrames))
+// Always fire the left member first, regardless of the half tapped.
+export function pair(s,g){
+ if(!g.linkId)return [g]
+ const both=s.lanes.map(q=>q[0]).filter(p=>p?.linkId===g.linkId)
+ return both.length===2 && both.every(p=>!locked(s,p))?both:null
+}
+export function choices(s){
+ return [...s.park,...s.lanes.map(q=>q[0]).filter(g=>g && !locked(s,g) && pair(s,g))]
+}
 export function dead(s){
- if(s.grace || s.park.length<s.capacity)return false
+ if(s.grace)return false
+ if(s.park.length<s.capacity && s.lanes.some(q=>q[0] && !locked(s,q[0]) && pair(s,q[0])))return false
  const open=exposed(s)
  return !s.park.some(g=>open.has(g.c))
 }
-export function choices(s){
- return [...s.park,...s.lanes.map(q=>q[0]).filter(g=>g && !locked(s,g))]
+// Merge ray events in the same order as the engine's fixed ticks.
+// On a shared frame the earlier gun fires first.
+function doubleLap(board,[a,b]){
+ const end=steps(board.n)
+ let i=1,j=1
+ while(i<end || j<end){
+  if(j===end || i<end && Math.ceil(i*lapFrames/end)<=gapFrames+Math.ceil(j*lapFrames/end))fire(board,a,i++)
+  else fire(board,b,j++)
+ }
 }
 export function advance(s,uid){
  const park=s.park.filter(g=>g.uid!==uid)
  const gun=choices(s).find(g=>g.uid===uid)
  if(!gun)return null
- const lanes=s.lanes.map(q=>q[0]?.uid===uid?q.slice(1):q)
+ const group=pair(s,gun)
+ const lanes=s.lanes.map(q=>{
+  if(!group.includes(q[0]))return q
+  const rest=q.slice(1)
+  if(rest.length)rest[0]={...rest[0],hidden:false}
+  return rest
+ })
  const next={...s,grace:false,cells:s.cells.slice(),lanes,park}
- const g={...gun}
- lap(next,g)
+ const guns=group.map(g=>({...g,hidden:false,linkId:null}))
+ if(guns.length===1)lap(next,guns[0])
+ else doubleLap(next,guns)
  next.removed+=s.cells.reduce((n,b,i)=>n+(b && !next.cells[i]?1:0),0)
- if(g.ammo)park.push(g)
- if(park.length>s.capacity || dead(next))return null
+ for(const g of guns)if(g.ammo)park.push(g)
+ if(park.length>s.capacity || dead(next) && next.cells.some(Boolean))return null
  return next
 }
 export function solve(s,budget=3000,deadline=Infinity,maxPeak=s.capacity,report={}){
@@ -82,9 +108,10 @@ export function solve(s,budget=3000,deadline=Infinity,maxPeak=s.capacity,report=
   seen.add(key)
   const moves=[]
   for(const g of choices(state)){
+   if(g.linkId && pair(state,g)[0]!==g)continue
    const next=advance(state,g.uid)
    if(!next || next.park.length>maxPeak)continue
-   const used=g.ammo-(next.park.find(p=>p.uid===g.uid)?.ammo||0)
+   const used=pair(state,g).reduce((sum,p)=>sum+p.ammo-(next.park.find(v=>v.uid===p.uid)?.ammo||0),0)
    if(!used && next.park.length===state.park.length)continue
    moves.push({next,id:g.uid,score:used-10*next.park.length})
   }

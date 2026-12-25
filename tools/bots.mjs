@@ -1,5 +1,5 @@
 import {Engine} from '../js/engine.js'
-import {exposed,locked,steps,fire} from '../js/solver.js'
+import {exposed,locked,steps,fire,pair,ray} from '../js/solver.js'
 
 // Count hits along a single lap on the visible board, never another launch.
 export function hits(board,gun,targets){
@@ -13,24 +13,30 @@ export function hits(board,gun,targets){
 }
 
 export function liveStart(s){
+ const open=new Set(Array.from({length:steps(s.n)},(_,i)=>ray(s,i)))
  return s.lanes.some(q=>{
+  if(!q[0] || !pair(s,q[0]))return false
   const targets=new Set()
   hits(s,q[0],targets)
-  return targets.size>=2
+  return [...targets].filter(i=>open.has(i)).length>=2
  })
 }
 
 export function humanChoice(s){
  // Mask before evaluating any candidate. Unknown guns have no color or ammo here.
- const visible=g=>g && !g.hidden && !locked(s,g)?{uid:g.uid,c:g.c,ammo:g.ammo}:null
+ const visible=g=>g && !g.hidden && !locked(s,g)?{uid:g.uid,linkId:g.linkId,c:g.c,ammo:g.ammo}:null
  const lanes=s.lanes.map(q=>q.map(visible))
+ for(const [i,q] of lanes.entries())if(q[0]?.linkId && !pair(s,s.lanes[i][0]))q[0]=null
  const candidates=[...s.park.map(visible),...lanes.map(q=>q[0])].filter(Boolean)
  const rank=g=>{
   const used=hits(s,g)
   if(!used)return 0
   return (used===g.ammo?100:10)+used/g.ammo*5-(g.ammo-used)*.25
  }
- const shots=candidates.map(g=>({g,score:rank(g)})).sort((a,b)=>b.score-a.score)
+ const shots=candidates.map(g=>{
+  const group=pair(s,g)
+  return {g,score:group.reduce((v,p)=>v+rank(p),0)/group.length}
+ }).sort((a,b)=>b.score-a.score)
  if(shots[0]?.score>0)return shots[0].g.uid
  // Dig toward a visible target. Prefer a shallow reveal over a long blind stack.
  let best=-Infinity,choice
@@ -59,7 +65,7 @@ export function SmartHumanBot(level){
   const uid=humanChoice(observation(e.s))
   if(uid==null || !e.launch(uid))break
   moves++
-  while(e.status==='play' && (e.active.length || !e.ready))e.update(1/60)
+  while(e.status==='play' && (e.occupancy || !e.ready))e.update(1/60)
   peak=Math.max(peak,e.s.park.length)
  }
  return {status:e.status,peak,moves}
@@ -68,7 +74,8 @@ export function SmartHumanBot(level){
 // All three retry a parked gun at the first opportunity with a visible target.
 // They never predict future exposure or inspect the deeper rows.
 export function spam(level,mode,dt=1/60){
- const e=new Engine(level)
+ let misses=0
+ const e=new Engine(level,name=>{if(name==='miss')misses++})
  const {lanes,park}=e.s
  let cursor=0,peak=0,launches=0
  for(let tick=0;tick<600/dt && e.status==='play';tick++){
@@ -79,7 +86,7 @@ export function spam(level,mode,dt=1/60){
     for(let i=0;i<lanes.length;i++){
      const lane=mode===1?lanes.length-i-1:(cursor+i)%lanes.length
      const g=lanes[lane][0]
-     if(g && !locked(e.s,g)){
+     if(g && !locked(e.s,g) && pair(e.s,g) && (!g.linkId || e.occupancy+2<=e.limit)){
       pick=g
       if(mode===2)cursor=(lane+1)%lanes.length
       break
@@ -89,10 +96,10 @@ export function spam(level,mode,dt=1/60){
    if(pick){
     if(!e.launch(pick.uid))throw Error('rejected legal launch')
     launches++
-   }else if(!e.active.length)break
+   }else if(!e.occupancy)break
   }
   e.update(dt)
   peak=Math.max(peak,park.length)
  }
- return {status:e.status,peak,launches,overflow:!!e.overflow}
+ return {status:e.status,peak,launches,misses,overflow:!!e.overflow}
 }

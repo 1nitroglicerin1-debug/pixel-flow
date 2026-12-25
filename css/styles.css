@@ -1,9 +1,9 @@
-dialog{width:min(310px,90vw);border:3px solid #102855;border-radius:22px;background:linear-gradient(#3369b9,#21448c);color:white;text-align:center;padding:24px;box-shadow:0 6px #143778;font: bold 16px Arial,sans-serif}
+dialog{width:min(310px,90vw);border:3px solid #10141e;border-radius:22px;background:linear-gradient(#343f56,#1e2535);color:white;text-align:center;padding:24px;box-shadow:0 6px #0a0c13;font: bold 16px Arial,sans-serif}
 dialog::backdrop{background:#061739bc}
 dialog strong{font-size:23px}
-dialog div{height:10px;border-radius:6px;margin:20px 0;background:#57f2a4;transform-origin:left;animation:ad 1.2s linear}
-dialog button{width:100%;border:2px solid #102855;border-radius:12px;padding:12px;color:white;font:inherit;background:#147ae3;cursor:pointer}
+dialog div{height:10px;border-radius:6px;margin:20px 0;background:#b5cbe6;transform-origin:left;animation:ad 1.2s linear}
+dialog button{width:100%;border:2px solid #102855;border-radius:12px;padding:12px;color:white;font:inherit;background:#414e66;cursor:pointer}
 @keyframes ad{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#229bfa;overscroll-behavior:none}
-canvas{display:block;width:100%;height:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101522;overscroll-behavior:none}
+canvas{overscroll-behavior:contain;touch-action:none;display:block;width:100%;height:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}

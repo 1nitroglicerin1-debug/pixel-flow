@@ -2,6 +2,7 @@ import {flags} from './config.js'
 import {PlatformAdapter as platform} from './platform.js'
 import {localize} from './i18n.js'
 import {levels} from './levels.js'
+import {generateWave,endlessOpen} from './endless.js'
 import {Engine} from './engine.js'
 import {Renderer} from './renderer.js'
 import {Effects} from './audio.js'
@@ -11,13 +12,12 @@ const canvas=document.querySelector('#game')
 const renderer=new Renderer(canvas),audio=new Effects()
 await platform.init()
 const strings=localize(platform.getLang())
-document.title=strings.title
 const ui=new UI(renderer,strings)
-const progress={level:0,sound:true,completed:[],...platform.loadProgress()}
+const progress={level:0,endlessBestWave:0,endlessCurrentRun:null,sound:true,completed:[],...platform.loadProgress()}
 progress.charges??={hint:1,shuffle:1,extra:1,magnet:1}
 function unlock(){
  progress.unlocked=0
- while(progress.unlocked<39 && progress.completed.includes(progress.unlocked))progress.unlocked++
+ while(progress.unlocked<levels.length-1 && progress.completed.includes(progress.unlocked))progress.unlocked++
 }
 unlock()
 audio.enabled=progress.sound
@@ -36,7 +36,14 @@ function emit(name,data){
  audio.play(name)
  renderer.effect(name,data)
  if(name==='win' || name==='lost'){
-  if(name==='win' && !progress.completed.includes(progress.level)){
+  if(name==='win' && engine.level.wave){
+   const {wave}=engine.level
+   ui.newBest=wave>progress.endlessBestWave
+   progress.endlessBestWave=Math.max(wave,progress.endlessBestWave)
+   progress.endlessCurrentRun.wave=wave+1
+   platform.saveProgress(progress)
+  }else if(name==='win' && !progress.completed.includes(progress.level)){
+   ui.justUnlocked=progress.level===9 && !endlessOpen(progress)
    progress.completed.push(progress.level)
    unlock()
    platform.saveProgress(progress)
@@ -48,11 +55,26 @@ function emit(name,data){
 }
 function start(id){
  if(!flags.UNLOCK_ALL_FOR_TESTING && id>progress.unlocked)id=progress.unlocked
- engine=new Engine(levels[id],emit)
+ progress.mode='campaign'
  progress.level=id
+ enter(levels[id])
+}
+function startWave(restart=false){
+ if(!endlessOpen(progress))return start(progress.level)
+ let run=progress.endlessCurrentRun
+ if(restart || !Number.isSafeInteger(run?.wave) || run.wave<1 || !Number.isInteger(run.runSeed)){
+  let seed=crypto.getRandomValues(new Uint32Array(1))[0]
+  if(seed===run?.runSeed)seed=(seed+1)>>>0
+  run=progress.endlessCurrentRun={runSeed:seed,wave:1}
+ }
+ progress.mode='endless'
+ enter(generateWave(run.runSeed,run.wave))
+}
+function enter(level){
+ engine=new Engine(level,emit)
  platform.saveProgress(progress)
  renderer.fx=[]
- ui.modal=null;ui.offset=[];ui.until=0
+ ui.justUnlocked=false;ui.modal=null;ui.offset=[];ui.until=0;ui.hover=null
  sync()
 }
 function notice(key){
@@ -79,10 +101,18 @@ async function press({action,value}){
    progress.sound=audio.enabled=!audio.enabled
    platform.saveProgress(progress)
    break
-  case 'map':ui.page=engine.level.chapter;ui.modal='map';break
-  case 'page':ui.page=value;break
+  case 'endlessLocked':notice(action);break
+  case 'map':ui.showPage(levels[progress.level].chapter);ui.modal='map';break
+  case 'page':ui.showPage(value);break
   case 'close':ui.modal=engine.status==='play'?null:engine.status;break
-  case 'reset':start(progress.level);break
+  case 'reset':engine.level.wave?startWave():start(progress.level);break
+  case 'campaign':case 'endless':
+   if(action===progress.mode)ui.modal=engine.status==='play'?null:engine.status
+   else if(action==='campaign')start(progress.level)
+   else startWave()
+   break
+  case 'nextWave':startWave();break
+  case 'restartRun':startWave(true);break
   case 'level':start(value);break
   case 'scroll':{
    const {i,pages}=value
@@ -114,22 +144,58 @@ async function press({action,value}){
  sync();draw()
 }
 for(const type of ['contextmenu','dragstart','selectstart'])document.addEventListener(type,e=>e.preventDefault())
-function hit(e){
+function point(e){
  const r=canvas.getBoundingClientRect(),css=getComputedStyle(canvas)
- return ui.hit(e.clientX-r.left-parseFloat(css.paddingLeft),e.clientY-r.top-parseFloat(css.paddingTop))
+ return [e.clientX-r.left-parseFloat(css.paddingLeft),e.clientY-r.top-parseFloat(css.paddingTop)]
 }
-canvas.addEventListener('pointermove',e=>canvas.style.cursor=hit(e)?'pointer':'default')
+function overList(e){
+ if(ui.modal!=='map' || !ui.mapRect)return false
+ const [x,y]=point(e),b=ui.mapRect
+ return x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h
+}
+let drag=null
+canvas.addEventListener('wheel',e=>{
+ if(!overList(e))return
+ e.preventDefault()
+ ui.scrollMap(ui.mapY+e.deltaY*(e.deltaMode===1?16:e.deltaMode?300:1)/ui.mapScale)
+ draw()
+},{passive:false})
+canvas.addEventListener('pointermove',e=>{
+ if(drag && drag.id===e.pointerId){
+  const dy=drag.y-e.clientY
+  if(Math.abs(dy)>5)drag.moved=true
+  if(drag.moved){ui.scrollMap(drag.offset+dy/ui.mapScale);draw()}
+ }else{
+  const b=ui.hit(...point(e))
+  canvas.style.cursor=b?'pointer':'default'
+  canvas.title=['endlessLocked','campaign','endless'].includes(b?.action)?strings[b.action]:''
+  ui.hover=e.pointerType==='mouse' && b?.action==='launch'?b.value:null
+ }
+})
+canvas.addEventListener('pointerleave',()=>{ui.hover=null;canvas.title=''})
 canvas.addEventListener('pointerdown',e=>{
- if(busy || e.button!==0)return
+ if(busy || e.button!==0 || !e.isPrimary)return
  blurred=false;sync();audio.unlock()
- const b=hit(e)
- if(b)press(b)
+ const b=ui.hit(...point(e))
+ if(overList(e)){
+  canvas.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,y:e.clientY,offset:ui.mapY,b}
+ }else if(b)press(b)
+})
+canvas.addEventListener('pointercancel',()=>{drag=null})
+canvas.addEventListener('pointerup',e=>{
+ if(drag?.id!==e.pointerId)return
+ const {b,moved}=drag
+ drag=null
+ if(b && !moved && overList(e))press(b)
 })
 window.addEventListener('blur',()=>{blurred=true;sync()})
 window.addEventListener('focus',()=>{blurred=false;sync()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)blurred=false;sync()})
 window.addEventListener('resize',resize)
-start(levels[progress.level]?progress.level:0)
+if(!levels[progress.level])progress.level=0
+if(progress.mode==='endless' && endlessOpen(progress))startWave()
+else start(progress.level)
 resize()
 platform.ready()
 requestAnimationFrame(frame)
