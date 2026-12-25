@@ -356,6 +356,9 @@ export class UI{
     poly([4-p,2-q,p-4,2-q],null,'#7ecaff',1.4)
     label(L.buffer+' '+e.s.park.length+'/'+e.s.capacity,0,0,wide?21:13,'#fff',2,'center','#12427a')
    })
+   // A launch cooldown alone should not change the appearance of the next gun.
+   const full=e.occupancy>=e.limit
+   const open=e.s.park.length?exposed(e.s):null
    for(let i=0;i<=slots;i++){
     const x=px+gutter+f*(i+.5),y=sy+(wide?69:compact?41:ph*.45)
     const a=Math.min(f-(wide?7:10),wide?47:compact?39:ph*.68),width=landscape?a:f-14
@@ -369,16 +372,17 @@ export class UI{
      continue
     }
     box(x-width/2,y-a/2,width,a,9,gradient(y-a/2,a,'#679acc','#aacce5','#b4d7f0'),'#effbff',2)
-    ctx.setLineDash([4,3])
-    box(x-width/2+4,y-a/2+4,width-8,a-8,6,null,'#5781a6',1.2)
-    ctx.setLineDash([])
+    const parked=e.s.park[i]
+    if(!parked){
+     ctx.setLineDash([4,3])
+     box(x-width/2+4,y-a/2+4,width-8,a-8,6,null,'#5781a6',1.2)
+     ctx.setLineDash([])
+    }
     if(warning)box(x-width/2,y-a/2,width,a,9,'rgba(250,35,55,'+(.60+.25*Math.sin(t*7))+')','#ff4057',2)
-    if(e.s.park[i]){
-     const live=exposed(e.s).has(e.s.park[i].c)
-     ctx.globalAlpha=live ? 1 : .5
-     this.turret(e,e.s.park[i],x,y,a*(landscape?.81:.91),t,f,tap,live,this.r.slotOffset(i,e.s.park[i].uid))
-     ctx.globalAlpha=1
-     this.r.slotFlash(i,e.s.park[i].uid,x,y,a)
+    if(parked){
+     const live=open.has(parked.c)
+     this.r.slotFlash(i,parked.uid,x,y,a)
+     this.turret(e,parked,x,y,a*(landscape?.81:.91),t,f,tap,live,this.r.slotOffset(i,parked.uid),!live || full)
     }
    }
    const qy=wide?top+190:compact?sy+ph+24:sy+ph+20
@@ -417,11 +421,8 @@ export class UI{
      }
      if(!shown)return
      const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
-     ctx.globalAlpha=enabled || g.lock>e.s.removed?1:.94
-     this.turret(e,g,x,y,a*(enabled?1:.91),t,fw,row,enabled,cx-x)
-     if(g.linkId && enabled && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit))
-      box(cx-a*.4,y-a*.4,a*.8,a*.82,a*.19,'#505d9726')
-     ctx.globalAlpha=1
+     const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
+     this.turret(e,g,x,y,a*(enabled?1:.91),t,fw,row,enabled,cx-x,enabled && (full || blocked))
     })
     if(more){
      // Reserve the entire tap area below the gun rows, including in magnet mode.
@@ -486,12 +487,12 @@ export class UI{
    }
   })
  }
- turret(e,g,x,y,a,t,w,h,enabled=true,offset=0){
+ turret(e,g,x,y,a,t,w,h,enabled,offset,muted){
   const locked=g.lock>e.s.removed
   if(enabled && !locked)this.add('launch',x-w/2,y-h/2,w,h,g.uid)
   x+=offset
   const hint=g.uid===e.hint || g.linkId && pair(e.s,g)?.some(p=>p.uid===e.hint) || e.magnet
-  if(!locked && (hint || enabled && e.ready)){
+  if(!locked && !muted && (hint || enabled)){
    const r=a*(hint?1.06+.05*Math.sin(t*6):.82)
    oval(x,y,r,r,glow(x,y,r,hint?'#fff67a':'#ffc353ae','#ffbe1300'))
    if(hint){
@@ -499,26 +500,24 @@ export class UI{
     for(const d of [-1,1])spark(x+a*d*.5,y-a*.43,5+2*Math.sin(t*5+d),'#fffbc8')
    }
   }
-  if(enabled && e.ready && g.uid===this.hover){y-=1;a*=1.04}
-  press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,locked?{...g,hidden:true}:g))
+  if(enabled && !muted && g.uid===this.hover){y-=1;a*=1.04}
+  press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,g,undefined,{muted,locked}))
   if(locked){
-   oval(x,y,a*.44,a*.44,gradient(y-a*.43,a,'#516991','#2d406b'),'#ffda67',1.7)
-   lock(x,y-a*.16,a*.54)
-   label(g.lock-e.s.removed,x,y+a*.2,a*.39,'#fff6bb',2)
+   lock(x+a*.05,y-a*.21,a*.5)
+   label(g.lock-e.s.removed,x+a*.05,y+a*.2,a*.4,'#fff6bb',3,'center','#392017')
    return
   }
   if(g.flash>0){
    const b=a*(1.55-g.flash)
    local(x,y,1,()=>{
     ctx.globalAlpha*=Math.min(1,g.flash*2)
-    box(-b/2,-b/2,b,b,b*.4,'#fff7b976','#fff76a',4)
+    oval(0,0,b/2,b/2,null,'#fff76a',3)
     for(let i=0;i<6;i++){
      ctx.rotate(Math.PI/3)
      poly([0,b*.43,0,b*.6],null,'#fff',3)
     }
    })
   }
-  if(enabled && !e.ready)box(x-a*.45,y-a*.42,a*.9,a*.88,a*.37,'#47567b57')
  }
  scrollMap(offset){
   this.mapY=Math.max(0,Math.min(this.l.chapters.length*chapterHeight-this.mapHeight,offset))

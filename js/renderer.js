@@ -1,5 +1,5 @@
 import {palette} from './config.js'
-import {sprites} from './assets.js'
+import {sprites,getMutedSprite} from './assets.js'
 export let ctx
 export const ink='#602f1c'
 export function box(x,y,w,h,r,fill,line,width=1){
@@ -103,12 +103,13 @@ export function glow(x,y,r,center,edge){
  g.addColorStop(0,center);g.addColorStop(1,edge)
  return g
 }
-export function gun(x,y,size,g,angle){
+export function gun(x,y,size,g,angle,{muted,locked}={}){
  const top=angle!==undefined
- const image=sprites.get(top?'cannontop_'+g.c:'cannon34_'+(g.hidden?'hidden':g.c))
+ const key=top?'cannontop_'+g.c:'cannon34_'+(locked || g.hidden?'hidden':g.c)
+ const image=muted?getMutedSprite(key):sprites.get(key)
  if(!image){
   if(top)drawGun(x,y,size,g,angle)
-  else drawGun(x+.06*size,y+.035*size,size,g,-1.02,0)
+  else drawGun(x+.06*size,y+.035*size,size,g,-1.02,0,locked)
   return
  }
  const white=!g.hidden && g.c==='W'
@@ -129,14 +130,16 @@ export function gun(x,y,size,g,angle){
    tx=-Math.sin(angle)*offset
    ty=Math.cos(angle)*offset
   }else ctx.drawImage(image,-d/2,-d/2,d,d)
+  if(locked)return
   const double=!g.hidden && g.ammo>=10
   const font=top?(double?42:52):(double?39:46)
-  label(g.hidden?'?':g.ammo,tx,ty,font,white?'#301c14':'#fff',white?6:8,'center',white?'#fff':'#301717')
+  const light=muted?'#cdd6df':'#fff'
+  label(g.hidden?'?':g.ammo,tx,ty,font,white?'#301c14':light,white?6:8,'center',white?light:'#301717')
  })
 }
-function drawGun(x,y,size,g,angle,carriage=angle){
- const c=g.hidden?'#8aa5bf':paint[g.c],kick=g.recoil||0
- const white=!g.hidden && g.c==='W'
+function drawGun(x,y,size,g,angle,carriage=angle,locked=false){
+ const c=locked || g.hidden?'#8aa5bf':paint[g.c],kick=g.recoil||0
+ const white=!locked && !g.hidden && g.c==='W'
  const rim=white?'#313752':'#461f18',dark=white?'#8590ab':shade(c,-.54)
  const trim=(y,h)=>white?gradient(y,h,'#fff','#b3bdd3','#606984','#dde3ee'):
   gradient(y,h,'#fff9b4','#ffc344','#ad510e','#ffca68')
@@ -173,7 +176,7 @@ function drawGun(x,y,size,g,angle,carriage=angle){
    oval(0,-54,16,11,gradient(-65,22,'#150c17','#361726'))
    poly([-24,-64,-19,-69,-12,-72],null,'#fffde1',4)
   },angle)
-  local(-Math.sin(angle)*13,Math.cos(angle)*13,1+.11*Math.sin(kick*Math.PI),()=>{
+  if(!locked)local(-Math.sin(angle)*13,Math.cos(angle)*13,1+.11*Math.sin(kick*Math.PI),()=>{
    label(g.hidden?'?':g.ammo,0,0,g.ammo>=10?39:51,white?'#502913':'#fff',white?4:7,'center',white?'#fff':rim)
   })
  })
@@ -359,7 +362,6 @@ export class Renderer{
      poly([p.x-5,p.y-4,p.x,p.y+2,p.x+5,p.y-4],null,light,3)
      continue
     }
-    if(pulse)box(p.cx-p.a*.51,p.y-p.a*.54,p.a*1.02,p.a*1.04,14,'#ffdc433a',light,3)
     local(p.x,p.y+dy,Math.min(1,p.a/48),()=>{
      box(-9,-7,18,14,5,'#198485','#965127',6)
      box(-9,-7,18,14,5,null,gradient(-7,14,'#fff9b1','#ffb414'),4)
