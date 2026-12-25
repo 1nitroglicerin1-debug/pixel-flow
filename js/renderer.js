@@ -1,6 +1,6 @@
 import {palette} from './config.js'
 export let ctx
-export const ink='#293562'
+export const ink='#602f1c'
 export function box(x,y,w,h,r,fill,line,width=1){
  ctx.beginPath();ctx.roundRect(x,y,w,h,r)
  if(fill){ctx.fillStyle=fill;ctx.fill()}
@@ -39,19 +39,26 @@ function shade(c,a){
  }).join(',')+')')
  return shades.get(k)
 }
+// The same paint is used for tiles, miniatures, turrets and their shots.
+export const paint={...palette,R:'#fa2d29',G:'#5edf22',T:'#9a4b0f',W:'#eeeff2',
+ Y:'#ffcf16',O:'#ff7811',P:'#ee59b4',B:'#159bfb',K:'#5444cd'}
+const facets={
+ [paint.R]:['#fa2d29','#b3080b','#ff8980','#810509'],
+ [paint.G]:['#5edf22','#1c760f','#a7ff6a','#155306'],
+ [paint.T]:['#9a4b0f','#572103','#ce8147','#451702'],
+ [paint.W]:['#eeeff2','#9da4b1','#ffffff','#685e5c']
+}
 export function cube(x,y,s,c,armor=0){
- const white=c===palette.W,yellow=c===palette.Y
- const face=yellow?'#ffdc19':c
+ const [face,foot,shine,edge]=facets[c] || [c,shade(c,-.33),shade(c,.49),shade(c,-.55)]
  local(x,y,s/100,()=>{
-  const edge=white?'#627da7':yellow?'#a66109':shade(c,-.44)
-  const foot=white?'#99b6d6':yellow?'#eb8b06':shade(c,-.27)
-  box(-48,-38,97,90,16,'#7c422577')
-  box(-47,-44,94,92,15,foot,edge,3.8)
-  box(-46,-48,92,82,14,gradient(-48,82,shade(c,.62),c,foot),edge,2.4)
-  box(-41,-43,82,71,11,gradient(-43,71,white?'#fff':shade(face,.33),white?'#fff':face,white?'#e4f2ff':shade(face,-.06)))
-  box(-39,-42,78,32,11,gradient(-42,32,'#ffffff51','#ffffff04'))
-  poly([-35,-25,-33,-34,-26,-38,-9,-38],null,'#ffffffc9',5)
-  poly([29,38,36,35,40,30],null,'#ffffff50',4)
+  box(-47,-38,96,90,16,'#642f1966')
+  box(-47,-46,94,93,15,gradient(-46,93,face,foot,foot),edge,3.2)
+  box(-45,-46,90,83,14,gradient(-46,83,shine,face,shade(face,-.12)))
+  box(-41,-41,82,74,11,gradient(-41,74,shade(face,.15),face,shade(face,-.04)))
+  box(-34,-42,66,5,3,gradient(-42,5,shine,'#ffffff11'))
+  poly([-39,5,-39,-25,-36,-35,-28,-39,19,-39],null,'#ffffff21',3)
+  poly([-36,-30,-34,-35,-31,-36],null,'#ffffffad',5)
+  poly([32,34,37,29],null,'#ffffff35',3)
   if(armor){
    box(-40,-41,80,78,12,null,'#283967',17)
    box(-40,-41,80,78,12,null,gradient(-41,78,'#fff','#b3def6','#8094b6','#effcff'),10)
@@ -80,57 +87,77 @@ export function lock(x,y,s){
 }
 export function video(x,y,s){
  local(x,y,s/28,()=>{
-  box(-14,-10,28,21,6,gradient(-10,21,'#495f94','#263869'),'#fff',2)
-  poly([-4,-6,6,0,-4,6],'#fff')
+  box(-14,-10,28,21,6,gradient(-10,21,'#fff4aa','#ffb332'),'#80440f',2)
+  poly([-4,-6,6,0,-4,6],'#914514')
+  for(const a of [-11,8])for(const b of [-6,-1,4])box(a,b,3,3,1,'#9b531b')
  })
 }
-export function gun(x,y,size,g,angle=0){
- const c=g.hidden?'#8aa5bf':palette[g.c],kick=g.recoil||0
- const white=!g.hidden && g.c==='W',indigo=!g.hidden && g.c==='K'
- const rim=white?'#506790':indigo?'#daeaff':shade(c,-.56)
- const shadow=white?'#91b3da':shade(c,-.35)
+export function oval(x,y,rx,ry,fill,line,width=1){
+ ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,2*Math.PI)
+ if(fill){ctx.fillStyle=fill;ctx.fill()}
+ if(line){ctx.lineWidth=width;ctx.strokeStyle=line;ctx.stroke()}
+}
+export function glow(x,y,r,center,edge){
+ const g=ctx.createRadialGradient(x,y,0,x,y,r)
+ g.addColorStop(0,center);g.addColorStop(1,edge)
+ return g
+}
+export function gun(x,y,size,g,angle=0,carriage=angle){
+ const c=g.hidden?'#8aa5bf':paint[g.c],kick=g.recoil||0
+ const white=!g.hidden && g.c==='W'
+ const rim=white?'#313752':'#461f18',dark=white?'#8590ab':shade(c,-.54)
+ const trim=(y,h)=>white?gradient(y,h,'#fff','#b3bdd3','#606984','#dde3ee'):
+  gradient(y,h,'#fff9b4','#ffc344','#ad510e','#ffca68')
  local(x,y,size/100,()=>{
-  box(-51,-19,102,74,35,'#57332d55')
-  box(-49,-20,98,68,31,gradient(-20,68,'#b1d5fa','#526795','#3e4972'),rim,4)
-  box(-47,1,94,39,19,shadow)
-  for(const a of [-51,36]){
-   box(a,-8,15,32,7,gradient(-8,32,'#ffffcb','#ffbc28','#c57816'),rim,3)
-   box(a+4,-4,7,9,3,'#fff7bd')
-  }
-  // Rotate the barrel around the socket. Keep the light and number upright.
-  local(0,-2,1,()=>{
-   const d=kick*16
-   box(-19,-65+d,38,55,7,gradient(-65+d,48,shade(c,.38),c,shadow),ink,5)
-   box(-10,-61+d,6,38,3,'#ffffff97')
-   box(-25,-73+d,50,21,8,gradient(-73+d,22,'#fff6a0','#ffc73d','#e08217'),'#67412b',4)
-   box(-23,-74+d,46,15,8,'#ffed93')
-   box(-17,-72+d,34,11,5,'#43375a')
-   box(-10,-70+d,20,4,2,'#151c43')
-  },angle)
-  local(-Math.sin(angle)*kick*6,Math.cos(angle)*kick*6,1-kick*.05,()=>{
-   box(-43,-42,86,81,37,gradient(-42,84,shade(c,.56),c,shadow),rim,4.5)
-   box(-40,-39,80,70,32,gradient(-39,70,shade(c,.65),c,white?'#dceaff':shade(c,-.1)),'#ffffff65',2.4)
-   box(-32,-35,64,28,14,gradient(-35,28,'#ffffff60','#ffffff00'))
-   poly([-33,-12,-29,-22,-21,-29,-14,-30],null,'#ffffffda',5)
-   box(26,12,6,8,3,'#ffffff77')
-   local(0,0,1+.17*Math.sin(kick*Math.PI),()=>{
-    label(g.hidden?'?':g.ammo,0,0,g.ammo>=10?42:54,white?ink:'#fff',white?0:7,'center',g.hidden?'#425677':shade(c,-.62))
+  oval(0,28,58,27,'#53250d52')
+  local(0,0,1,()=>{
+   // Axle and matching bronze hubs turn with the carriage.
+   box(-52,7,104,30,10,gradient(7,30,'#f8b558','#8a411e','#4c1d16'),rim,4)
+   for(const d of [-1,1])local(d*43,24,1,()=>{
+    oval(0,0,18,28,gradient(-26,52,'#ffb96c','#b8602c','#6a2c17'),rim,3.5)
+    oval(d*5,-1,14,24,gradient(-23,44,'#ffe19a','#d78b44','#8d3917'),'#783010',2.5)
+    oval(d*6,0,9,14,'#854020','#ffbb67',2)
+    oval(d*6,-1,6,9,trim(-10,18),rim,2)
    })
+   oval(0,2,46,44,trim(-42,88),rim,4)
+  },carriage)
+  oval(0,-2,43,42,glow(-13,-22,61,shade(c,.44),dark),rim,3)
+  oval(-2,-6,39,36,glow(-14,-24,57,shade(c,.44),c))
+  oval(-2,-5,40,38,gradient(-43,76,'#ffffff44','#ffffff00',dark))
+  oval(10,-26,13,6,gradient(-32,13,'#fff9','#fff0'))
+  oval(25,-20,4,3,'#fffa')
+  ctx.beginPath();ctx.arc(0,-2,36,3.54,4.35)
+  ctx.strokeStyle='#ffffffb0';ctx.lineWidth=5;ctx.stroke()
+  local(0,0,1,()=>{
+   // Foreshortened cone, breech band and a recessed bore.
+   ctx.translate(0,kick*15+4)
+   oval(0,-23,27,16,trim(-39,32),rim,3)
+   const tube=ctx.createLinearGradient(-29,0,29,0),bands=[dark,c,shade(c,.48),c,dark]
+   bands.forEach((v,i)=>tube.addColorStop(i/4,v))
+   poly([-22,-21,-29,-57,29,-57,22,-21,14,-16,0,-14,-14,-16],tube,rim,3)
+   oval(0,-49,31,22,trim(-71,44),rim,3.5)
+   oval(0,-57,31,23,gradient(-80,46,'#fff9b4','#ffc344','#ad510e','#ffca68'),rim,3.5)
+   oval(0,-57,22,16,gradient(-73,32,dark,'#271419','#0e101d'),'#fff1a7',2.5)
+   oval(0,-54,16,11,gradient(-65,22,'#150c17','#361726'))
+   poly([-24,-64,-19,-69,-12,-72],null,'#fffde1',4)
+  },angle)
+  local(-Math.sin(angle)*13,Math.cos(angle)*13,1+.11*Math.sin(kick*Math.PI),()=>{
+   label(g.hidden?'?':g.ammo,0,0,g.ammo>=10?39:51,white?'#502913':'#fff',white?4:7,'center',white?'#fff':rim)
   })
  })
 }
 // Zenith, horizon, lower sky, two layers of distant landscape.
 const skies=[
- ['#49bcff','#a2e8ff','#fff1ce','#f4e3ba','#fff3d4'],
- ['#ff8291','#ffbc8f','#fff2c0','#ffbe82','#ff9576'],
- ['#46d8ca','#baf7de','#fffccb','#bde876','#70d294'],
- ['#987cfa','#d5baff','#ffd2d5','#b69dde','#9888d5'],
- ['#16bceb','#8bfff1','#dbffcf','#41d9ca','#00b9d1'],
- ['#ffad40','#ffe48f','#fff2cf','#ffcb75','#eca75d'],
- ['#201766','#4836ad','#bb80eb','#6846b9','#48349a'],
- ['#150d48','#302279','#803eba','#42217b','#2d1c66']
+ ['#2388e5','#76bedf','#f9e0a6','#ffe9ae','#ffdc90'],
+ ['#e5466d','#ffbc8f','#fff2c0','#ffbe82','#ff9576'],
+ ['#009eac','#baf7de','#fffccb','#bde876','#70d294'],
+ ['#6444cd','#d5baff','#ffd2d5','#b69dde','#9888d5'],
+ ['#007bc9','#8bfff1','#dbffcf','#41d9ca','#00b9d1'],
+ ['#f16a2a','#ffe48f','#fff2cf','#ffcb75','#eca75d'],
+ ['#140e5f','#4836ad','#bb80eb','#6846b9','#48349a'],
+ ['#0d0a37','#302279','#803eba','#42217b','#2d1c66']
 ]
-function spark(x,y,r,c){
+export function spark(x,y,r,c){
  local(x,y,r,()=>poly([0,-1,.26,-.26,.83,0,.26,.26,0,1,-.26,.26,-.83,0,-.26,-.26],c))
 }
 function cloud(x,y,s,alpha){
@@ -143,18 +170,33 @@ function cloud(x,y,s,alpha){
   ctx.bezierCurveTo(13,-122,85,-84,75,-40)
   ctx.bezierCurveTo(117,-49,139,-2,99,0)
   ctx.quadraticCurveTo(0,8,-92,0)
-  ctx.fillStyle=gradient(-100,112,'#fff','#ffffffdf','#ffffff55')
+  ctx.fillStyle=gradient(-100,105,'#fff','#ffffffdc','#ffffff00')
   ctx.fill()
  })
 }
 function sky(w,h,k,wave){
  const [top,mid,base,far,near]=skies[k],night=k>=6,u=Math.min(w,h)
- box(0,0,w,h,0,gradient(0,h,top,mid,base))
+ const portrait=h>w
+ const skyPaint=k===0?gradient(0,h,portrait?'#2284e9':top,'#309ce7',portrait?'#8dcee1':mid,
+  '#ffefbf',portrait?'#fedf95':base):gradient(0,h,top,mid,base)
+ box(0,0,w,h,0,skyPaint)
+ if(k===0){
+  local(w*.5,h*.56,1,()=>{
+   ctx.scale(w,h)
+   box(-.5,-.56,1,1,0,glow(0,0,.59,'#a4ffffa3','#96faff00'))
+  })
+  ctx.save()
+  ctx.filter='blur(3px)'
+  for(const d of [0,1])for(const [b,z] of [[.31,1],[.35,.76],[.71,1.26],[.81,1.3]]){
+   cloud(w*d,h*(b-.024*d),u/565*z,portrait?.18:.56)
+  }
+  ctx.restore()
+ }
  const x=w*(k===1?.83:.15),y=h*(k===1?.54:.24)
  const halo=ctx.createRadialGradient(x,y,0,x,y,u*.58)
  halo.addColorStop(0,night?'#f68cff66':'#fff5b999')
  halo.addColorStop(1,'#ffffff00')
- box(0,0,w,h,0,halo)
+ if(k)box(0,0,w,h,0,halo)
  if(k===1 || k===5){
   const r=u*.108
   box(x-r,y-r,2*r,2*r,r,gradient(y-r,2*r,'#fffed3','#ffda64'))
@@ -169,13 +211,23 @@ function sky(w,h,k,wave){
  // Seeded decoration stays fixed between frames and through resizes.
  let seed=137+wave*31+k
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- for(let i=0;i<(night?135:31);i++){
-  const a=random()*w,b=random()*h,s=u*(.003+random()*.009)
-  if(i%4===0)spark(a,b,s*1.1,'#fffde6c9')
-  else if(night)box(a,b,s*.42,s*.42,s,'#fff7e6bf')
-  else local(a,b,s,()=>box(-.4,-1,.8,2,.38,['#ffbd55','#fff','#ff8a98','#62cfc5','#fff5a2'][i%5]),random()*4)
+ for(let i=0;i<(night?135:24);i++){
+  const a=night?random()*w:w*(i%2?.96-random()*.24:.04+random()*.24)
+  const b=h*(night?random():.20+random()*.53),s=u*(.006+random()*(night?.006:.014))
+  if(i%3===0 || night && i%4===0){
+   box(a-2*s,b-2*s,4*s,4*s,0,glow(a,b,s*2,'#fff6a080','#fff6a000'))
+   spark(a,b,s,'#fff9c1')
+  }else if(night)box(a,b,s*.24,s*.24,s,'#fff7e6bf')
+  else local(a,b,s,()=>{
+   ctx.beginPath();ctx.moveTo(-.9,-.6);ctx.quadraticCurveTo(-.45,.38,.9,.42)
+   ctx.lineWidth=.68;ctx.strokeStyle=['#ffd050','#3ee0fe','#ff7094','#4896df'][i%4];ctx.stroke()
+  },random()*4)
  }
- if(k!==7){
+ if(!k)for(const d of [-1,1]){
+  const cx=w*(.5+d*(portrait?.42:.23))
+  for(const yy of [.36,.49])spark(cx+d*u*(yy-.4)*.23,h*yy,u*.019,'#fffad1')
+ }
+ if(k>0 && k!==7){
   for(const [a,b,size] of [[.06,.32,.94],[.93,.44,1],[.22,.62,.66],[.74,.19,.53],[.44,.38,.72],[.99,.74,.72],[.01,.8,1.14]])
    cloud(w*a,h*b,u/460*size,night?.14:.78)
   for(const i of [0,1]){
@@ -214,8 +266,9 @@ export class Renderer{
   const k=level.wave?7:level.chapter,wave=level.wave||0
   if(!this.bg || k!==this.theme || wave!==this.wave){
    this.theme=k;this.wave=wave
-   const c=this.bg=document.createElement('canvas'),screen=ctx
-   c.width=this.canvas.width;c.height=this.canvas.height
+   const {width,height}=this.canvas,screen=ctx
+   const c=this.bg=typeof OffscreenCanvas==='function'?new OffscreenCanvas(width,height):
+    Object.assign(document.createElement('canvas'),{width,height})
    ctx=c.getContext('2d',{alpha:false})
    ctx.setTransform(screen.getTransform())
    sky(this.w,this.h,k,wave)
@@ -303,11 +356,10 @@ export class Renderer{
    this.lastCells[i]=b
    const x=128+(i%n+.5)*unit,y=128+(Math.floor(i/n)+.5)*unit
    local(x,y,unit/100,()=>{
-    box(-50,-50,100,100,0,'#ffe7b0')
-    box(-46,-44,92,92,14,'#fff7db')
-    box(-46,-46,92,91,14,'#ce9561')
-    box(-43,-40,86,84,12,gradient(-40,84,'#e8b779','#f7d8a1'))
-    if(b)cube(0,0,96,palette[b.c],b.armor?b.hp:0)
+    box(-50,-50,100,100,0,'#ffdfa6')
+    box(-46,-45,92,92,14,'#ffeab9')
+    box(-46,-46,92,91,14,gradient(-46,91,'#e9bd8c','#f2c781','#f4c985'))
+    if(b)cube(0,0,99,paint[b.c],b.armor?b.hp:0)
    })
   })
   ctx=screen
@@ -331,7 +383,7 @@ export class Renderer{
     for(let i=0;i<20;i++){
      const a=i*2.4,r=(1-(1-age)**3)*(42+11*(i%6))
      local(Math.cos(a)*r,Math.sin(a)*r+85*age*age,1,()=>{
-      box(-3,-2,6+i%4,4,1,[palette.Y,palette.B,palette.W,palette.P][(i+k)%4])
+      box(-3,-2,6+i%4,4,1,[paint.Y,paint.B,paint.W,paint.P][(i+k)%4])
      },a+age*3)
     }
    })
@@ -354,36 +406,45 @@ export class Renderer{
   const shock=this.fx.find(f=>f.type==='crack' && f.age<.12)
   const kick=shock?Math.sin(95*shock.age)*(.12-shock.age)*size*.05:0
   local(x+kick,y-kick*.7,size/1000,()=>{
-   box(-3,19,1006,1007,95,'#52336936')
-   box(0,10,1000,998,93,'#c37431','#884726',5)
-   box(0,0,1000,993,90,gradient(0,993,'#fff9cf','#ffcb59','#ffea95','#fba536'),'#fff8df',6)
-   box(17,17,966,959,75,gradient(17,959,'#38619e','#739bc2','#477aae'),'#834c34',5)
-   box(26,26,948,940,66,null,'#bde8fc',4)
-   box(34,34,932,924,58,null,'#214986',6)
+   box(-2,-2,1004,1002,79,'#865124')
+   box(0,14,1000,995,78,'#5e2a1238')
+   box(0,7,1000,993,77,gradient(0,995,'#ffec9e','#eea647','#bc611f'),'#854521',5)
+   box(1,0,998,989,76,gradient(0,989,'#fff2af','#fed679','#efad48','#ffe48a','#f7b347'),'#fff1ab',3)
+   box(17,17,966,957,60,gradient(17,957,'#243249','#4c5c79','#39445d'),'#6a3d24',5)
    for(let k=0;k<4;k++)local(500,500,1,()=>{
-    for(let i=0;i<12;i++){
+    const belt=gradient(397,82,'#1c2639','#465570','#536681','#42506a','#222d46')
+    const gold=gradient(408,55,'#fff2ad','#fddf8e','#ffbd4f')
+    for(let i=0;i<13;i++){
      const a=-410+(i+(t*.72)%1)*68
-     ctx.globalAlpha=Math.min(1,Math.max(0,(393-Math.abs(a))/38))
-     const points=[a-10,417,a+6,434,a-10,451]
-     poly(points,null,'#204c83',15)
-     poly(points,null,'#ffb137',10)
-     poly([a-10,415,a+6,432,a-10,449],null,'#fff7b2',6)
+     if(Math.abs(a)>387)continue
+     box(a-34,398,68,80,4,belt,'#202c43',2)
+     poly([a-31,402,a+30,402,a+32,471],null,'#99a1ad7a',2)
+     ctx.globalAlpha=Math.min(1,(387-Math.abs(a))/12)
+     poly([a-19,412,a+2,412,a+21,438,a+2,464,a-19,464,a-1,438],
+      gold,'#53331f',2.4)
+     poly([a-16,414,a+1,414,a+18,437],null,'#fff2b0',3)
+     ctx.globalAlpha=1
     }
-    ctx.globalAlpha=1
-    local(-436,435,1,()=>{
-     box(-44,-44,88,88,44,'#1b407a','#ffe996',4)
-     for(let j=0;j<8;j++){
-      ctx.rotate(Math.PI/4)
-      box(-7,-39,14,19,3,'#c1e3ff')
-     }
-     box(-28,-28,56,56,28,'#94bde6','#e1faff',4)
-     box(-21,-21,42,42,21,'#2e5892')
-     box(-15,-15,30,30,15,'#ffb837','#fff2a7',3)
-     poly([-7,0,7,0],null,'#a25922',5)
-    },t*1.1)
    },-k*Math.PI/2)
-   box(100,100,800,800,43,gradient(100,800,'#fff8ce','#ffbd4a','#fff2b6'),'#244e85',6)
-   box(112,112,776,776,33,'#ffe7b0','#c58541',5)
+   // Both adjacent runs must be behind the corner gear.
+   for(let k=0;k<4;k++)local(500,500,1,()=>{
+    local(-436,435,1,()=>{
+     oval(0,3,48,48,'#18273c')
+     const teeth=[]
+     for(let j=0;j<10;j++)for(const [f,r] of [[0,37],[.14,46],[.44,46],[.58,37]]){
+      const theta=(j+f)*Math.PI/5+t*1.1
+      teeth.push(r*Math.cos(theta),r*Math.sin(theta))
+     }
+     poly(teeth,gradient(-45,90,'#ecfaff','#a0bcd5','#6482a5','#afcce8'),'#1a283c',3)
+     oval(0,0,32,32,glow(-10,-16,48,'#eefaff','#7191b6'))
+     oval(0,0,23,23,glow(-8,-10,32,'#fff7b4','#e7891e'),'#533627',3)
+     oval(-7,-10,7,4,'#fffbc481')
+    })
+   },-k*Math.PI/2)
+   box(96,96,808,800,41,gradient(96,800,'#fff5b4','#f9c25e','#ffc962'),'#292d3c',5)
+   box(102,102,796,786,36,null,'#ffe593',4)
+   box(113,113,774,762,28,gradient(113,762,'#b16b35','#ffdfa0','#ffe9b7'),'#9d5328',5)
+   box(119,120,762,753,23,gradient(120,754,'#de9d60','#ffe2ab','#ffdfa6'))
    this.tiles(cells,n)
    for(const g of e.active){
     if(g.pos<0)continue
@@ -400,7 +461,7 @@ export class Renderer{
      const d=76+phase*76
      ctx.save()
      ctx.globalAlpha=(1-phase)**2
-     box(63-d/2,937-d/2,d,d,d/2,null,palette[g.c],7)
+     box(63-d/2,937-d/2,d,d,d/2,null,paint[g.c],7)
      ctx.restore()
     }
     const bounce=Math.sin(phase*Math.PI*2)*(1-phase)*.32
@@ -417,8 +478,8 @@ export class Renderer{
     ctx.save()
     if(f.i!=null && (f.first || f.age<.11)){
      ctx.globalAlpha=f.first?1:1-f.age/.11
-     poly([mx,my,u,v],null,palette[f.c]+'55',27)
-     poly([mx,my,u,v],null,palette[f.c],14)
+     poly([mx,my,u,v],null,paint[f.c]+'55',27)
+     poly([mx,my,u,v],null,paint[f.c],14)
      poly([mx,my,u,v],null,'#fff',4)
      local(mx,my,1,()=>{
       spark(0,0,46,'#ffcc42b5')
@@ -431,8 +492,8 @@ export class Renderer{
     for(let k=0;k<(f.type==='crack'?6:8);k++){
      const theta=k*2.4,r=(1-(1-z)**3)*(32+14*(k%5))
      local(u+Math.cos(theta)*r,v+Math.sin(theta)*r+178*z*z,1-z*.6,()=>{
-      box(-9,-7,18,18,3,shade(palette[f.c],-.48))
-      box(-9,-10,18,16,3,k%4?palette[f.c]:'#fff')
+      box(-9,-7,18,18,3,shade(paint[f.c],-.48))
+      box(-9,-10,18,16,3,k%4?paint[f.c]:'#fff')
       box(-7,-9,12,3,1,'#ffffffaa')
      },theta+z*8)
     }

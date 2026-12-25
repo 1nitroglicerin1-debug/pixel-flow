@@ -5,26 +5,26 @@
  font-display:swap;
 }
 dialog{
- width:min(320px,90vw);border:4px solid white;border-radius:26px;
- background:linear-gradient(#fffdf1,#e5f7ff);color:#293d70;
+ width:min(320px,90vw);border:6px solid #ba6a34;border-radius:26px;
+ background:linear-gradient(#fff6da,#f8daaa);color:#602f1c;
  text-align:center;padding:24px;
- box-shadow:0 6px #76badf,0 12px 30px #23355e66;
+ box-shadow:inset 0 0 0 3px #ffd876,0 0 0 2px #783917,0 6px #8e451c,0 12px 30px #39202177;
  font:900 16px 'Nunito','Rubik','Trebuchet MS',system-ui,sans-serif;
 }
-dialog::backdrop{background:#24326591}
+dialog::backdrop{background:#302036a6}
 dialog strong{font-size:23px}
 dialog div{
  height:14px;border:2px solid #ed9220;border-radius:8px;margin:20px 0;
  background:linear-gradient(#fff393,#ffb51c);transform-origin:left;animation:ad 1.2s linear;
 }
 dialog button{
- width:100%;border:2px solid white;border-radius:15px;padding:12px;
- color:white;font:inherit;background:linear-gradient(#61e1ff,#1489ee);
- box-shadow:0 5px #2461ba,0 8px 8px #4278ac55;text-shadow:0 2px #22589a;cursor:pointer;
+ width:100%;border:3px solid #ffdc7a;border-radius:15px;padding:12px;
+ color:white;font:inherit;background:linear-gradient(#39caff,#067dea 55%,#063a9a);
+ box-shadow:0 5px #995527,0 8px 8px #6b3b2555;text-shadow:0 2px #22589a;cursor:pointer;
 }
-dialog button:active{transform:translateY(3px);box-shadow:0 2px #2461ba}
+dialog button:active{transform:translateY(3px);box-shadow:0 2px #995527}
 @keyframes ad{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#82ddff;overscroll-behavior:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#2388e5;overscroll-behavior:none}
 body{height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 canvas{overscroll-behavior:none;touch-action:none;display:block;width:100%;height:100%}
