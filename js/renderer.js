@@ -120,6 +120,12 @@ export function glow(x,y,r,center,edge){
  g.addColorStop(0,center);g.addColorStop(1,edge)
  return remember(key,g)
 }
+function ammoLabel(g,x,y,font,muted=false){
+ const white=!g.hidden && g.c==='W'
+ const light=muted?'#cdd6df':'#fff'
+ const dark='#50352e'
+ label(g.hidden?'?':g.ammo,x,y,font,white?dark:light,white?5:6.5,'center',white?light:dark)
+}
 export function gun(x,y,size,g,angle,{muted,locked}={}){
  const top=angle!==undefined
  const key=top?'cannontop_'+g.c:'cannon34_'+(locked || g.hidden?'hidden':g.c)
@@ -129,7 +135,6 @@ export function gun(x,y,size,g,angle,{muted,locked}={}){
   else drawGun(x+.06*size,y+.035*size,size,g,-1.02,0,locked)
   return
  }
- const white=!g.hidden && g.c==='W'
  const kick=top?g.recoil||0:0
  local(x,y,size/100,()=>{
   // The barrel points up in the top view. Rotate only the image, then
@@ -150,8 +155,7 @@ export function gun(x,y,size,g,angle,{muted,locked}={}){
   if(locked)return
   const double=!g.hidden && g.ammo>=10
   const font=top?(double?42:52):(double?39:46)
-  const light=muted?'#cdd6df':'#fff'
-  label(g.hidden?'?':g.ammo,tx,ty,font,white?'#301c14':light,white?6:8,'center',white?light:'#301717')
+  ammoLabel(g,tx,ty,font,muted)
  })
 }
 function drawGun(x,y,size,g,angle,carriage=angle,locked=false){
@@ -194,7 +198,7 @@ function drawGun(x,y,size,g,angle,carriage=angle,locked=false){
    poly([-24,-64,-19,-69,-12,-72],null,'#fffde1',4)
   },angle)
   if(!locked)local(-Math.sin(angle)*13,Math.cos(angle)*13,1+.11*Math.sin(kick*Math.PI),()=>{
-   label(g.hidden?'?':g.ammo,0,0,g.ammo>=10?39:51,white?'#502913':'#fff',white?4:7,'center',white?'#fff':rim)
+   ammoLabel(g,0,0,g.ammo>=10?39:51)
   })
  })
 }

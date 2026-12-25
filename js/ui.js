@@ -17,6 +17,10 @@ const green=['#60e568','#0eb146','#00622a']
 const coral=['#ff6860','#ed2247','#99072a']
 const ice=['#fff8df','#f4c985','#b77736']
 const bronze='#86421c'
+const titleBronze='#884820'
+const hudRim='#b66d32'
+const menuFrame={shadow:'#54302055',base:bronze,rim:'#783917',baseWidth:1.8,rimWidth:1.6,edgeWidth:2,alpha:''}
+const hudFrame={shadow:'#79402230',base:hudRim,rim:hudRim,baseWidth:1,rimWidth:1,edgeWidth:1,alpha:'99'}
 const boosterColors=[amber,green,blue,coral]
 function gold(y,h){
  return gradient(y,h,'#fff8bc','#fed679','#ec9a37','#ffde87')
@@ -50,14 +54,14 @@ function wood(x,y,w,h,parchment=false,r=17){
 function panel(x,y,w,h,r=17){
  wood(x,y,w,h,true,r)
 }
-function key(x,y,w,h,paint=blue,r=14){
+function key(x,y,w,h,paint=blue,r=14,frame=menuFrame){
  const [top,bottom,edge]=paint,depth=Math.min(4,h*.08),m=Math.min(4.5,h*.074)
- box(x,y+depth+3,w,h,r,'#54302055')
- box(x,y+depth,w,h,r,gradient(y,h,'#fada77','#b66022'),bronze,1.8)
- box(x,y,w,h,r,gold(y,h),'#783917',1.6)
+ box(x,y+depth+3,w,h,r,frame.shadow)
+ box(x,y+depth,w,h,r,gradient(y,h,'#fada77','#b66022'),frame.base,frame.baseWidth)
+ box(x,y,w,h,r,gold(y,h),frame.rim,frame.rimWidth)
  box(x+1.6,y+1.5,w-3.2,h-3,r-1,null,'#fff4b1',1.4)
  const fill=gradient(y,h,top,bottom,edge)
- box(x+m,y+m,w-2*m,h-2*m,r-m+1,fill,edge,2)
+ box(x+m,y+m,w-2*m,h-2*m,r-m+1,fill,edge+frame.alpha,frame.edgeWidth)
  box(x+m+1,y+m+1,w-2*m-2,h-2*m-2,r-m,null,gradient(y,h,'#fffacb','#ffffff15','#ffffff65'),1.6)
  box(x+m+2,y+m+2,w-2*m-4,h*.41,r-m-1,gradient(y,h*.52,'#ffffff70','#ffffff00'))
  box(x+m+2,y+m+2,w-2*m-4,h-2*m-4,r-m,glow(x+w*.42,y+h*.38,h*.61,'#ffffff27','#ffffff00'))
@@ -65,8 +69,8 @@ function key(x,y,w,h,paint=blue,r=14){
 }
 function portraitKey(x,y,w,h,paint,r){
  const [top,bottom,edge]=paint
- box(x,y+3,w,h,r,edge)
- box(x,y,w,h,r,gradient(y,h,top,bottom,edge),'#ffffffba',1.5)
+ box(x,y+2,w,h,r,edge+'99')
+ box(x,y,w,h,r,gradient(y,h,top,bottom,edge),'#ffffffad',1.2)
  box(x+3,y+2,w-6,h*.42,r-3,gradient(y,h*.45,'#ffffff50','#ffffff00'))
 }
 function guideArrow(x,y,t,direction){
@@ -92,6 +96,10 @@ function plaque(x,y,w,h,text){
   label(text,0,0,24,'#fff5dc',3,'center',ink,2*a-35)
  })
 }
+function titleShadow(){
+ const scale=ctx.getTransform().a
+ ctx.shadowColor='#783d2099';ctx.shadowOffsetY=1.5*scale;ctx.shadowBlur=2.5*scale
+}
 function ribbon(x,y,w,h,text){
  local(x,y,1,()=>{
   const a=w/2
@@ -105,7 +113,8 @@ function ribbon(x,y,w,h,text){
   ctx.fillStyle=gradient(-h*.6,h*1.2,'#fff495','#ffce50','#dc841f');ctx.fill()
   ctx.lineWidth=2;ctx.strokeStyle='#955224';ctx.stroke()
   for(const d of [-1,1])spark(d*(a-14),0,7,'#fff9c6')
-  label(text,0,0,h*.68,'#fff6d8',3,'center','#813e15',w-44)
+  titleShadow()
+  label(text,0,0,h*.68,'#fff6d8',2.6,'center',titleBronze,w-44)
  })
 }
 function jewel(x,y,size){
@@ -141,8 +150,8 @@ function icon(type,x,y,size,muted=false,pulse=1){
 function drawIcon(type,x,y,size,muted,image){
  if(image){
   const scale=ctx.getTransform().a
-  ctx.shadowColor=type==='magnet'?'#4c0828':'#60250aeb'
-  ctx.shadowBlur=size*.045*scale
+  ctx.shadowColor=type==='magnet'?'#90254299':'#8c481599'
+  ctx.shadowBlur=size*.055*scale
   ctx.shadowOffsetY=size*.028*scale
   ctx.drawImage(image,x-size/2,y-size/2,size,size)
   return
@@ -150,8 +159,8 @@ function drawIcon(type,x,y,size,muted,image){
  if(type==='cube')return jewel(x,y,size)
  local(x,y,size/40,()=>{
   const stroke=(pts,w=4,c='white')=>poly(pts,null,c,w)
-  ctx.shadowColor='#49201099';ctx.shadowOffsetY=1.6*ctx.getTransform().a
-  ctx.shadowBlur=1.5*ctx.getTransform().a
+  ctx.shadowColor='#374c8077';ctx.shadowOffsetY=1.2*ctx.getTransform().a
+  ctx.shadowBlur=2*ctx.getTransform().a
   if(type==='endless'){
    ctx.beginPath()
    ctx.moveTo(0,0)
@@ -331,7 +340,7 @@ export class UI{
    buttons.forEach((name,i)=>{
     const x=wide?right+sw-27-(2-i)*step:i===0?step*.55:W-step*(2.55-i)
     press(x,ty,this.squeeze(name,t),()=>{
-     headerKey(x-a/2,ty-a/2,a,a,blue,a*.31)
+     headerKey(x-a/2,ty-a/2,a,a,blue,a*.31,hudFrame)
      icon(name,x,ty,a*.62,!progress.sound)
     })
     this.add(name,x-step/2,ty-step/2,step,step)
@@ -340,7 +349,7 @@ export class UI{
    const mode=wave?'campaign':unlocked?'endless':'endlessLocked'
    const mw=wide?168:a,mx=wide?right-97:step*1.55-mw/2
    press(mx+mw/2,ty,this.squeeze(mode,t),()=>{
-    headerKey(mx,ty-a/2,mw,a,purple,a*.31)
+    headerKey(mx,ty-a/2,mw,a,purple,a*.31,hudFrame)
     icon(wave?'map':'endless',mx+(wide?27:mw/2),ty,wide?36:28)
     if(wide)label(wave?L.campaign:L.endless,mx+104,ty,16,'#fff',2,'center','#65379c',113)
     if(!unlocked)lock(mx+mw-5,ty+a/2-5,18)
@@ -349,13 +358,22 @@ export class UI{
    const caption=wave?L.wave(wave)+' · '+L.best(progress.endlessBestWave):L.level+' '+(id+1)
    const hard=!wave && id%5===4,by=ty-(wide?23:14)
    const room=wide?403:W-4.3*step
-   if(wide)ribbon(c-(hard?48:0),by,wave?290:hard?157:194,37,caption)
-   else label(caption,c-(hard?30:0),by,18,gradient(by-9,19,'#fff8bd','#ffbb40'),3.6,'center',ink,room-(hard?64:0))
+   const captionWidth=wide?(wave?290:hard?157:194):room-(hard?64:0)
+   const cw=captionWidth+(wide?52:14),ch=wide?76:34
+   const textScale=Math.max(2,this.r.dpr*s)
+   const captionArt=bitmap('caption',cw,ch,textScale,()=>{
+    if(wide)ribbon(0,0,captionWidth,37,caption)
+    else{
+     titleShadow()
+     label(caption,0,0,18,gradient(-9,19,'#fff8bd','#ffcf59'),2.6,'center',titleBronze,captionWidth)
+    }
+   },caption+document.fonts.status)
+   ctx.drawImage(captionArt,c-(hard?(wide?48:30):0)-cw/2,by-ch/2,cw,ch)
    const title=wave?L.motifs[e.level.kind]:L.names[id],titleY=ty+(wide?34:11)
    const tw=room+28,titleHeight=wide?96:62
-   const heading=bitmap('heading',tw,titleHeight,this.r.dpr*s,()=>{
-    ctx.shadowColor='#8c451b';ctx.shadowOffsetY=(wide?3:2)*this.r.dpr*s;ctx.shadowBlur=1.4*this.r.dpr*s
-    label(title,0,0,wide?54:29,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?8:4.5,'center',ink,room)
+   const heading=bitmap('heading',tw,titleHeight,textScale,()=>{
+    titleShadow()
+    label(title,0,0,wide?54:29,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?5.5:3.2,'center',titleBronze,room)
     const l=ctx.measureText(title).width/2
     if(l+14<room/2)for(const d of [-1,1])spark(d*(l+12),-d*9,wide?10:6,'#fffbc1')
    },title+document.fonts.status)
@@ -388,17 +406,17 @@ export class UI{
      box(x,y+3,cw,ch,14,'#b5723638')
      box(x,y,cw,ch,14,gradient(y,ch,'#fff2db','#fff6e3','#ffeacf'),'#cea371',1.6)
     }else if(compact){
-     box(x,y+3,cw,ch,14,'#bc6523',bronze,1.3)
-     box(x,y,cw,ch,14,gold(y,ch),bronze,1.4)
+     box(x,y+3,cw,ch,14,'#bc6523',hudRim,1)
+     box(x,y,cw,ch,14,gold(y,ch),hudRim,1)
      box(x+3,y+3,cw-6,ch-6,11,gradient(y,ch,'#fff0c4','#fffae1','#ffe4a8'),'#d08731',1.1)
     }else{
-     box(x,y+2,cw,ch,13,'#24466e55')
-     box(x,y,cw,ch,13,gradient(y,ch,'#fffaf0','#ffeac7'),'#ffffffcc',1.3)
+     box(x,y+2,cw,ch,13,'#38669438')
+     box(x,y,cw,ch,13,gradient(y,ch,'#fffaf0','#ffeac7'),'#ffffffad',1)
     }
     icon(i?'belt':'cube',ix,cy,wide?60:35)
     const dx=x+(wide?72:compact?43:39),badge=wide?52:compact?50:39
     const bx=x+cw-badge-(wide?12:3),bh=wide?34:ch-6
-    label((i?L.belt:L.cubes)+':',dx,cy-(wide?12:i?4:0),wide?18:compact?15:13,ink,0,'left',ink,bx-dx-3)
+    label((i?L.belt:L.cubes)+':',dx,cy-(wide?12:i?4:0),wide?18:compact?15:13,'#75401f',0,'left',ink,bx-dx-3)
     if(wide && !i){
      box(dx,cy+6,85,13,7,'#e1ba8c','#ad7445',1)
      if(a)box(dx,cy+6,85*a/b,13,7,gradient(cy+6,13,'#fff8a2','#ffbc23'),'#b77021',1)
@@ -408,9 +426,8 @@ export class UI{
      oval(dx+r+(wide?20:11)*k,cy+(wide?13:7),r,r,k<a?'#249cff':'#dcb283','#a16b41',1)
     }
     local(bx+badge/2,cy,hit && !i?1+.12*Math.sin(hit.age*Math.PI/.2):1,()=>{
-     if(landscape)box(-badge/2,-bh/2,badge,bh,9,wide?'#e4bc90':gradient(-bh/2,bh,'#fab634','#d77003'),wide?'#b98253':'#a45513',1.4)
-     else box(-badge/2,-bh/2,badge,bh,10,gradient(-bh/2,bh,'#c37940','#995128'))
-     label(i?a+'/'+b:a,0,0,wide?23:16,'#fffde6',wide?2.5:2,'center',ink,badge-4)
+     box(-badge/2,-bh/2,badge,bh,landscape?9:10,gradient(-bh/2,bh,'#aa632f','#894520'))
+     label(i?a+'/'+b:a,0,0,wide?23:16,'#fffde6',0,'center',ink,badge-4)
     })
    }
    const sy=wide?top+24:compact?68:btm+boardGap
@@ -545,7 +562,7 @@ export class UI{
     ctx.globalAlpha=enabled?1:.55
     press(x+bw/2,y+bh/2,this.squeeze(name,t),()=>{
      const back=bitmap('key-'+name,bw+6,bh+20,this.r.dpr*s,()=>{
-      key(-bw/2,-bh/2,bw,bh,color,wide?19:13)
+      key(-bw/2,-bh/2,bw,bh,color,wide?19:13,hudFrame)
      })
      ctx.drawImage(back,x-3,y-10,bw+6,bh+20)
      const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
@@ -553,11 +570,11 @@ export class UI{
      const badgeX=x+bw-5,badgeY=y+5
      if(progress.charges[name]){
       const r=wide?13:9
-      oval(badgeX,badgeY+1,r,r,'#ba6d21',bronze,1.8)
-      oval(badgeX,badgeY,r,r,gradient(badgeY-r,r*2,'#fffef0','#ffe191'),'#e79732',1.6)
+      oval(badgeX,badgeY+1,r,r,'#ba6d21',hudRim,1)
+      oval(badgeX,badgeY,r,r,gradient(badgeY-r,r*2,'#fffef0','#ffe191'),'#e79732',1)
       label(progress.charges[name],badgeX,badgeY,wide?16:13,ink)
      }else video(badgeX,badgeY,wide?25:20)
-     label(L[name],x+bw/2,y+bh*.78,wide?15:compact?13:11.5,'#fff',2.4,'center',i?color[2]:'#924510',bw-10)
+     label(L[name],x+bw/2,y+bh*.78,wide?15:compact?13:11.5,'#fff',1.5,'center',i?color[2]:'#a25512',bw-10)
     })
     ctx.globalAlpha=1
     if(enabled)this.add(name,x,y,bw,bh+4)
@@ -600,7 +617,7 @@ export class UI{
   press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,g,undefined,{muted,locked}))
   if(locked){
    lock(x+a*.05,y-a*.21,a*.5)
-   label(g.lock-e.s.removed,x+a*.05,y+a*.2,a*.4,'#fff6bb',3,'center','#392017')
+   label(g.lock-e.s.removed,x+a*.05,y+a*.2,a*.4,'#fff6bb',2.2,'center','#50352e')
    return
   }
   if(g.flash>0){
