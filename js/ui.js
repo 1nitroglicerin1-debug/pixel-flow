@@ -6,7 +6,7 @@ import {levels} from './levels.js'
 import {slots,flags} from './config.js'
 
 const chapterHeight=232
-const headerButtons=['map','sound','reset'],wideButtons=['map','reset','sound']
+const headerButtons=['map','sound','reset']
 const boosters=['hint','extra','shuffle','magnet']
 const dash=[4,3],solid=[]
 const guideShape=[-12,-5,-3,-5,-3,-11,11,0,-3,11,-3,5,-12,5]
@@ -301,10 +301,13 @@ export class UI{
    const extraHeight=Math.min(1,Math.max(0,(H-640)/125))
    const top=wide?base+157:compact?62:101+11*extraHeight
    const ph=wide?116:compact?68:66+5*extraHeight
-   const footer=wide?0:compact?10:77+8*extraHeight
+   // The canvas already excludes the OS inset. Leave room for key shadows and presses.
+   const bottomGap=19/s
+   const boosterHeight=52+8*extraHeight
+   const footer=wide?0:compact?10:boosterHeight+bottomGap
    // Allow for the board shadow, parking ribbon, queue edge and booster badges.
    const boardGap=7+3*extraHeight,parkGap=16+2*extraHeight,boosterGap=16+2*extraHeight
-   const boosterTop=H-footer+14,queueBottom=boosterTop-boosterGap
+   const boosterTop=H-footer,queueBottom=boosterTop-boosterGap
    // Fit either three guns or two guns and a full-height scroll target.
    const queueMin=12+3*Math.max(49,tap,pill)
    const reserve=top+ph+boardGap+parkGap+queueMin+(H-queueBottom)
@@ -337,9 +340,9 @@ export class UI{
    }
    const a=wide?54:40,step=wide?67:Math.max(49,44/s)
    const headerKey=landscape?key:portraitKey
-   const buttons=wide?wideButtons:headerButtons
-   buttons.forEach((name,i)=>{
-    const x=wide?right+sw-27-(2-i)*step:i===0?step*.55:W-step*(2.55-i)
+   const mw=wide?168:a,mx=wide?right-30:step*1.55-mw/2
+   headerButtons.forEach((name,i)=>{
+    const x=i===0?(wide?mx+a/2-step:step*.55):wide?right+sw-27-(2-i)*step:W-step*(2.55-i)
     press(x,ty,this.squeeze(name,t),()=>{
      headerKey(x-a/2,ty-a/2,a,a,blue,a*.31,hudFrame)
      icon(name,x,ty,a*.62,!progress.sound)
@@ -348,7 +351,6 @@ export class UI{
    })
    const unlocked=endlessOpen(progress)
    const mode=wave?'campaign':unlocked?'endless':'endlessLocked'
-   const mw=wide?168:a,mx=wide?right-97:step*1.55-mw/2
    press(mx+mw/2,ty,this.squeeze(mode,t),()=>{
     headerKey(mx,ty-a/2,mw,a,purple,a*.31,hudFrame)
     icon(wave?'map':'endless',mx+(wide?27:mw/2),ty,wide?36:28)
@@ -510,12 +512,13 @@ export class UI{
    }
    lanes.forEach((q,i)=>{
     const x=px+inset+(i+.5)*fw,lane=x-fw/2+4
-    box(lane,start,fw-8,end-start,12,'#84411e','#ffca87',2)
-    box(lane+1,start+2,fw-10,end-start-3,11,gradient(start,end-start,'#88421f','#bf7945','#b06634'))
-    for(let j=1;j<visible;j++){
+    box(lane,start,fw-8,end-start,12,'#222d43','#ffca87',2)
+    box(lane+1,start+2,fw-10,end-start-3,11,gradient(start,end-start,'#35445e','#485872','#35445e'))
+    if(q.length)box(lane+1,start+2,fw-10,row-3,10,gradient(start,row,'#455a77','#667e98','#465975'),'#adc6db',1.3)
+    for(let j=2;j<visible;j++){
      const y=start+j*row
-     poly([lane+9,y,lane+fw-17,y],null,'#75340f60',1.6)
-     poly([lane+9,y+1.6,lane+fw-17,y+1.6],null,'#ffde927a',1.4)
+     poly([lane+9,y,lane+fw-17,y],null,'#1d293c99',1.6)
+     poly([lane+9,y+1.6,lane+fw-17,y+1.6],null,'#b4d7f055',1.4)
     }
     const offset=Math.min(this.offset?.[i]||0,Math.max(0,q.length-visible))
     const more=q.length>visible
@@ -523,7 +526,8 @@ export class UI{
      // Keep the playable head pinned while browsing deeper rows.
      const j=index===0?0:index-offset,shown=index===0 || j>0 && j<visible
      // cannon34 artwork is 1.16 times the nominal gun height.
-     const y=start+row*(j+.5),a=Math.min((fw-8)*.74,row*(landscape?.82:.79))
+     const rear=index>0 && !e.magnet
+     const y=start+row*(j+.5),a=Math.min((fw-8)*.81,row*.82)*(rear?.82:1)
      const pulse=this.r.linkPulse(g.linkId)
      const cx=x+(pulse?Math.sin(pulse.age*77)*4*(1-pulse.age/.46):0)
      if(g.linkId){
@@ -536,7 +540,7 @@ export class UI{
      if(!shown)return
      const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
      const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
-     this.turret(e,g,x,y,a*(enabled?1:landscape?.91:.95),t,fw,row,enabled,cx-x,enabled && (full || blocked))
+     this.turret(e,g,x,y,a,t,fw,row,enabled,cx-x,enabled && (full || blocked),rear)
      if(g.uid===aim){
       const direction=i===0?-1:1
       guideArrow(x-direction*(fw/2-9),y+a*.12,t,direction)
@@ -562,8 +566,8 @@ export class UI{
     plaque(left+sw/2,panelY+3,wide?168:124,wide?38:24,L.powers)
    }
    boosters.forEach((name,i)=>{
-    const bh=wide?86:compact?Math.min(77,(H-panelY-58)/2):footer-25
-    const bw=wide?100:compact?Math.min((sw-30)/2,bh*1.35):Math.min(sw/4-12,bh*1.25)
+    const bh=wide?86:compact?Math.min(77,(H-panelY-58)/2):boosterHeight
+    const bw=wide?108:compact?Math.min((sw-30)/2,bh*1.35):Math.min(sw/4-7,bh*1.55)
     const x=landscape?left+sw/2+(i%2-.5)*(bw+(wide?20:10))-bw/2:px+(i+.5)*sw/4-bw/2
     const y=landscape?panelY+(wide?39:23)+Math.floor(i/2)*(bh+(wide?17:12)):boosterTop
     const enabled=!(i===1 && e.s.capacity>slots || i>=2 && !lanes.some(q=>q.length))
@@ -572,14 +576,19 @@ export class UI{
     press(x+bw/2,y+bh/2,this.squeeze(name,t),()=>{
      const back=bitmap('key-'+name,bw+6,bh+20,textScale,()=>{
       key(-bw/2,-bh/2,bw,bh,color,wide?19:13,hudFrame)
-      const scale=ctx.getTransform().a
-      ctx.shadowColor=i?color[2]:'#904414'
-      ctx.shadowOffsetY=scale;ctx.shadowBlur=1.5*scale
-      label(L[name],0,bh*.28,wide?15:compact?13:11.5,'#fff',0,'center',ink,bw-10)
+      const size=wide?16:compact?14:12
+      const border=i?color[2]:'#783409'
+      if(!i){
+       const r=bh*.3
+       oval(0,-bh*.14,r,r,gradient(-bh*.44,2*r,'#81401e','#bc5d19'),'#ffeb99',1.4)
+      }
+      // Keep at least the bevel and outline clear as label fits the localized text.
+      const padding=Math.max(6,bh*.09)
+      label(L[name],0,bh*.265,size,'#fff',i?2:3,'center',border,bw-2*padding)
      },L[name]+document.fonts.status)
      ctx.drawImage(back,x-3,y-10,bw+6,bh+20)
      const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
-     icon(name,x+bw/2,y+bh*.38,bh*(i===0?.74:.64),false,pulse)
+     icon(name,x+bw/2,y+bh*.36,bh*(i===0?.68:.62),false,pulse)
      const badgeX=x+bw-5,badgeY=y+5
      if(progress.charges[name]){
       const r=wide?13:9
@@ -610,23 +619,23 @@ export class UI{
    }
   })
  }
- turret(e,g,x,y,a,t,w,h,enabled,offset,muted){
+ turret(e,g,x,y,a,t,w,h,enabled,offset,muted,rear=false){
   const locked=g.lock>e.s.removed
   // Keep unavailable guns tappable for feedback. Engine.launch still validates the move.
   if(enabled || locked || g.linkId || e.occupancy>=e.limit || e.s.park.includes(g))
    this.add('launch',x-w/2,y-h/2,w,h,g.uid)
   x+=offset
-  const hint=g.uid===e.hint || g.linkId && pair(e.s,g)?.some(p=>p.uid===e.hint) || e.magnet
-  if(!locked && !muted && (hint || enabled)){
-   const r=a*(hint?1.06+.05*Math.sin(t*6):.82)
-   local(x,y,r,()=>oval(0,0,1,1,glow(0,0,1,hint?'#fff67a':'#ffc353ae','#ffbe1300')))
-   if(hint){
-    oval(x,y,a*.59,a*.59,glow(x,y,a*.6,'#ffd322','#ffde57bc'),'#fff5b1',1.8)
-    for(const d of [-1,1])spark(x+a*d*.5,y-a*.43,5+2*Math.sin(t*5+d),'#fffbc8')
-   }
+  // The engine also precomputes an opening move for the tutorial.
+  const hint=this.hintRequested && e.hint!=null &&
+   (g.uid===e.hint || g.linkId && pair(e.s,g)?.some(p=>p.uid===e.hint))
+  if(!locked && !muted && (hint || e.magnet)){
+   const r=a*(1.06+.05*Math.sin(t*6))
+   local(x,y,r,()=>oval(0,0,1,1,glow(0,0,1,'#fff67a','#ffbe1300')))
+   oval(x,y,a*.59,a*.59,glow(x,y,a*.6,'#ffd322','#ffde57bc'),'#fff5b1',1.8)
+   for(const d of [-1,1])spark(x+a*d*.5,y-a*.43,5+2*Math.sin(t*5+d),'#fffbc8')
   }
   if(enabled && !muted && g.uid===this.hover){y-=1;a*=1.04}
-  press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,g,undefined,{muted,locked}))
+  press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,g,undefined,{muted,locked,rear}))
   if(locked){
    lock(x+a*.05,y-a*.21,a*.5)
    label(g.lock-e.s.removed,x+a*.05,y+a*.2,a*.4,'#fff6bb',2.2,'center','#50352e')

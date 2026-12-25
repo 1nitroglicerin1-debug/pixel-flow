@@ -80,6 +80,7 @@ function startWave(restart=false){
 }
 function enter(level){
  engine=new Engine(level,emit)
+ ui.hintRequested=false
  ui.lesson=level===levels[0] && !progress.guideDone && !progress.completed.includes(0)?1:0
  platform.saveProgress(progress)
  renderer.fx=[]
@@ -168,6 +169,7 @@ async function press({action,value}){
      return
     }
     const message=engine.boost(action==='slot'?'extra':action)
+    ui.hintRequested=action==='hint'
     if(message)notice(message)
    }
    if(progress.charges[action]>0){

@@ -126,13 +126,16 @@ function ammoLabel(g,x,y,font,muted=false){
  const dark='#57403a'
  label(g.hidden?'?':g.ammo,x,y,font,white?dark:light,white?4.5:5.5,'center',white?light:dark)
 }
-export function gun(x,y,size,g,angle,{muted,locked}={}){
+export function gun(x,y,size,g,angle,{muted,locked,rear}={}){
  const top=angle!==undefined
  const key=top?'cannontop_'+g.c:'cannon34_'+(locked || g.hidden?'hidden':g.c)
  const image=muted?getMutedSprite(key):sprites.get(key)
  if(!image){
   if(top)drawGun(x,y,size,g,angle)
-  else drawGun(x+.06*size,y+.035*size,size,g,-1.02,0,locked)
+  else local(x+.06*size,y+.035*size,1,()=>{
+   if(rear)ctx.globalAlpha*=.68
+   drawGun(0,0,size,g,-1.02,0,locked)
+  })
   return
  }
  const kick=top?g.recoil||0:0
@@ -151,11 +154,17 @@ export function gun(x,y,size,g,angle,{muted,locked}={}){
    const offset=back+d*.17*stretch
    tx=-Math.sin(angle)*offset
    ty=Math.cos(angle)*offset
-  }else ctx.drawImage(image,-d/2,-d/2,d,d)
+  }else{
+   // Dim the artwork but keep ammo legible on the smaller back rows.
+   const alpha=ctx.globalAlpha
+   if(rear)ctx.globalAlpha*=.68
+   ctx.drawImage(image,-d/2,-d/2,d,d)
+   ctx.globalAlpha=alpha
+  }
   if(locked)return
   const double=!g.hidden && g.ammo>=10
   const font=top?(double?42:52):(double?39:46)
-  ammoLabel(g,tx,ty,font,muted)
+  ammoLabel(g,tx,ty,font,muted || rear)
  })
 }
 function drawGun(x,y,size,g,angle,carriage=angle,locked=false){

@@ -20,11 +20,13 @@ const ru={
 }
 const dictionaries={ru,
  en:{
+  hint:'Hint',extra:'+1 slot',shuffle:'Shuffle',magnet:'Magnet',
   title:'Block Boom',aimGuide:['Tap a cannon that','matches the blocks'],parkGuide:['Cannons park here.','Keep a slot free!'],skip:'Skip',
   lockedGun:n=>'Clear '+n+' more '+(n===1?'block':'blocks'),beltFull:'Conveyor full',
   pairWait:'Both cannons must be in front',pairSpace:'A pair needs 2 free slots',launchWait:'Wait a moment',noTarget:'No exposed blocks of this color'
  },
  tr:{
+  hint:'İpucu',extra:'+1 yuva',shuffle:'Karıştır',magnet:'Mıknatıs',
   title:'Blok Bum',aimGuide:['Bloklarla aynı renkteki','topa dokun'],parkGuide:['Toplar parkta bekler.','Bir yer boş bırak!'],skip:'Atla',
   lockedGun:n=>'Önce '+n+' blok temizle',beltFull:'Bant dolu',
   pairWait:'İki top da önde olmalı',pairSpace:'İkili için 2 boş yer gerekli',launchWait:'Biraz bekle',noTarget:'Bu renkte açık blok yok'
