@@ -1,0 +1,98 @@
+import {Engine} from '../js/engine.js'
+import {exposed,locked,steps,fire} from '../js/solver.js'
+
+// Count hits along a single lap on the visible board, never another launch.
+export function hits(board,gun,targets){
+ if(!gun || gun.hidden || locked(board,gun))return 0
+ const copy={n:board.n,cells:board.cells.slice()},shot={c:gun.c,ammo:gun.ammo}
+ for(let i=1;i<steps(copy.n) && shot.ammo;i++){
+  const index=fire(copy,shot,i)
+  if(index>=0)targets?.add(index)
+ }
+ return gun.ammo-shot.ammo
+}
+
+export function liveStart(s){
+ return s.lanes.some(q=>{
+  const targets=new Set()
+  hits(s,q[0],targets)
+  return targets.size>=2
+ })
+}
+
+export function humanChoice(s){
+ // Mask before evaluating any candidate. Unknown guns have no color or ammo here.
+ const visible=g=>g && !g.hidden && !locked(s,g)?{uid:g.uid,c:g.c,ammo:g.ammo}:null
+ const lanes=s.lanes.map(q=>q.map(visible))
+ const candidates=[...s.park.map(visible),...lanes.map(q=>q[0])].filter(Boolean)
+ const rank=g=>{
+  const used=hits(s,g)
+  if(!used)return 0
+  return (used===g.ammo?100:10)+used/g.ammo*5-(g.ammo-used)*.25
+ }
+ const shots=candidates.map(g=>({g,score:rank(g)})).sort((a,b)=>b.score-a.score)
+ if(shots[0]?.score>0)return shots[0].g.uid
+ // Dig toward a visible target. Prefer a shallow reveal over a long blind stack.
+ let best=-Infinity,choice
+ for(const q of lanes){
+  if(!q[0])continue
+  let value=-q[0].ammo*.02
+  for(let i=1;i<q.length;i++){
+   if(!q[i]){value-=1/i;continue}
+   if(hits(s,q[i])){value+=30/i;break}
+  }
+  if(value>best){best=value;choice=q[0].uid}
+ }
+ return choice
+}
+
+// Keep the decision function isolated from the engine and its hidden data.
+// A hidden gun is a placeholder, even when passed to a future heuristic.
+function observation(s){
+ return {n:s.n,cells:s.cells,removed:s.removed,park:s.park,
+  lanes:s.lanes.map(q=>q.map(g=>g.hidden?{hidden:true}:g))}
+}
+export function SmartHumanBot(level){
+ const e=new Engine(level)
+ let peak=0,moves=0
+ while(e.status==='play' && moves<300){
+  const uid=humanChoice(observation(e.s))
+  if(uid==null || !e.launch(uid))break
+  moves++
+  while(e.status==='play' && (e.active.length || !e.ready))e.update(1/60)
+  peak=Math.max(peak,e.s.park.length)
+ }
+ return {status:e.status,peak,moves}
+}
+
+// All three retry a parked gun at the first opportunity with a visible target.
+// They never predict future exposure or inspect the deeper rows.
+export function spam(level,mode,dt=1/60){
+ const e=new Engine(level)
+ const {lanes,park}=e.s
+ let cursor=0,peak=0,launches=0
+ for(let tick=0;tick<600/dt && e.status==='play';tick++){
+  if(e.ready){
+   const open=exposed(e.s)
+   let pick=(mode===1?[...park].reverse():park).find(g=>open.has(g.c))
+   if(!pick){
+    for(let i=0;i<lanes.length;i++){
+     const lane=mode===1?lanes.length-i-1:(cursor+i)%lanes.length
+     const g=lanes[lane][0]
+     if(g && !locked(e.s,g)){
+      pick=g
+      if(mode===2)cursor=(lane+1)%lanes.length
+      break
+     }
+    }
+   }
+   if(pick){
+    if(!e.launch(pick.uid))throw Error('rejected legal launch')
+    launches++
+   }else if(!e.active.length)break
+  }
+  e.update(dt)
+  peak=Math.max(peak,park.length)
+ }
+ return {status:e.status,peak,launches,overflow:!!e.overflow}
+}
