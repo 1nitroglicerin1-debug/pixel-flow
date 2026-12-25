@@ -255,13 +255,15 @@ export class UI{
    const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):29+10*extraHeight
    const wave=e.level.wave
    if(wide){
-    local(left+39,ty+6,1,()=>{
+    const logo=sprites.get('icon_logo')
+    if(logo)ctx.drawImage(logo,left-5,ty-56,112,112)
+    else local(left+51,ty+6,1,()=>{
      cube(-16,14,40,paint.Y);cube(19,14,40,paint.R);cube(3,-17,40,paint.G)
     },-.16)
-    const [first,last]=wave?[L.endless,L.stream.split(' ').at(-1)]:L.title.split('-')
-    local(left+73,ty,1,()=>{
+    const [first,last]=wave?[L.endless,L.stream.split(' ').at(-1)]:L.title.split(' ')
+    local(left+109,ty,1,()=>{
      ctx.shadowColor='#9b4e14';ctx.shadowOffsetY=3*this.r.dpr*s;ctx.shadowBlur=this.r.dpr*s
-     label(wave?first:first+'-',0,-19,40,gradient(-37,32,'#fff797','#ffa126'),7,'left',ink,212)
+     label(first,0,-19,40,gradient(-37,32,'#fff797','#ffa126'),7,'left',ink,212)
      label(last,29,21,39,gradient(4,32,'#fff','#58c5ff'),7,'left',ink,170)
     })
    }

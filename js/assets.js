@@ -22,7 +22,7 @@ export function getMutedSprite(key){
 }
 
 const names=[
- ...['cube','belt','hint','extra','shuffle','magnet'].map(name=>'icon_'+name),
+ ...['cube','belt','hint','extra','shuffle','magnet','logo'].map(name=>'icon_'+name),
  ...Object.keys(palette).flatMap(c=>['cannon34_'+c,'cannontop_'+c]),
  'cannon34_hidden'
 ]
