@@ -1,5 +1,5 @@
 import {recipes} from './recipes.js'
-import {field,totals,fire,steps,exposed} from './solver.js'
+import {field,totals,fire,steps,exposed,ray} from './solver.js'
 import {flags} from './config.js'
 
 export const endlessOpen=progress=>flags.UNLOCK_ALL_FOR_TESTING || progress.completed.includes(9)
@@ -38,6 +38,8 @@ function paint(n,kind,count,colors,variant){
    const theta=Math.atan2(dy,dx)
    return Math.hypot(dx,dy)*12/n<5.4+.98*Math.cos(f*theta)*(variant&2?1:-1)
   }
+  // Keep the wings broad enough for full magazines on the smallest ship.
+  if(kind===3 && n<=11 && v>2 && v<10 && u<4.2)return true
   if(kind===3 && v>9 && u>1.4 && u<2.6)return false
   if(kind===3 && v>4 && v<=9 && u>4.8)return true
   if(kind===1 && v<1)return u<2.1 || u>3.7
@@ -108,14 +110,27 @@ export function buildWave(wave,kind,seed,theme){
  const colors=themes[theme],rim=colors[0]
  const rows=paint(n,kind,count,colors,rnd(4))
  const armor=[]
- // Two small mirrored inlays on the far edge offer an immediate partial lap.
- let bait
+ if(stage<9){
+  // Reinforce the leading edge symmetrically so the opener doesn't expose
+  // all the inlays on small motifs.
+  const trial=field({rows,armor:[]})
+  const shot={c:rim,ammo:3}
+  for(let i=1;i<=n && shot.ammo;i++)fire(trial,shot,i)
+  for(let j=1;j<steps(n);j++){
+   const k=ray(trial,j)
+   if(k<0 || trial.cells[k].c===rim)continue
+   const x=k%n,y=Math.floor(k/n),r=[...rows[y]]
+   r[x]=r[n-1-x]=rim
+   rows[y]=r.join('')
+  }
+ }
+ // Two mirrored inlays on the far edge offer an immediate partial lap.
+ const y=rnd(3),x=rows[y].search(/[^.]/),row=[...rows[y]]
+ if(x<0)return null
+ const bait=colors[1+rnd(count-1)]
+ row[x]=row[n-1-x]=bait
+ rows[y]=row.join('')
  if(stage>=4){
-  const y=rnd(3),x=rows[y].search(/[^.]/),row=[...rows[y]]
-  if(x<0)return null
-  bait=colors[1+rnd(count-1)]
-  row[x]=row[n-1-x]=bait
-  rows[y]=row.join('')
   const density=stage===4?10:stage<=10?7:stage===16?5:4
   for(let j=2;j<n;j++)for(let i=0;i<n/2;i++){
    if(rows[j][i]==='.' || rows[j][i]===rim || rnd(density))continue
@@ -128,61 +143,59 @@ export function buildWave(wave,kind,seed,theme){
  const board=field(level),stock=totals(board.cells)
  if(Object.keys(stock).length!==count)return null
  const guns=[[],[],[],[]]
- const take=(c,ammo)=>{stock[c]-=ammo;return {c,ammo}}
- const front=1+rnd(2),other=3-front
- const opener=take(rim,2+rnd(stage===1?1:4))
+ // Never leave an unusable remainder. A small accent stays in one magazine.
+ const take=(c,size)=>{
+  const ammo=stock[c]<size+3?stock[c]:size
+  stock[c]-=ammo
+  return {c,ammo}
+ }
+ const front=1+rnd(2),opener=take(rim,stage<9?3:3+rnd(3))
  guns[front].push(opener)
- const shot={...opener}
- for(let i=1;i<steps(n) && shot.ammo;i++)fire(board,shot,i)
- const open=exposed(board)
- const inner=Object.keys(stock).filter(c=>!open.has(c))
+ for(let i=1,shot={...opener};i<steps(n) && shot.ammo;i++)fire(board,shot,i)
+ const lanes=[0,1,2,3].filter(i=>i!==front)
+ const edge=lanes.splice(stage<9?1:rnd(3),1)[0]
+ const probe={c:bait,ammo:stock[bait]}
+ for(let i=1;i<steps(n) && probe.ammo;i++)fire(board,probe,i)
+ const hits=stock[bait]-probe.ammo
+ if(hits<1 || hits>3 || !probe.ammo)return null
+ guns[edge].push(take(bait,hits+2+rnd(5)))
+ if(stage<9 && rnd(2))for(let i=1,shot={...guns[edge][0]};i<steps(n) && shot.ammo;i++)fire(board,shot,i)
+ // Two independent starters stay accessible even when one lane is locked.
+ lanes.push(front)
+ const key=lanes.splice(stage<9?2:rnd(3),1)[0],blocked=lanes.splice(rnd(2),1)[0]
+ const open=exposed(board),inner=[]
+ for(const c of Object.keys(stock)){
+  if(open.has(c))continue
+  while(stock[c]>0)inner.push(take(c,3+rnd(stage<9?1:2)))
+ }
  const depth=stage===1?1+rnd(2):stage<=10?2+rnd(2):2+rnd(3)
- const ends=stage<9?5:5+rnd(3)
- const lanes=[0,1,2,3]
- const edge=stage>=9?lanes.splice(rnd(4),1)[0]:rnd(2)*3
- if(bait){
-  const probe={c:bait,ammo:stock[bait]}
-  for(let i=1;i<steps(n) && probe.ammo;i++)fire(board,probe,i)
-  const hits=stock[bait]-probe.ammo
-  if(hits<1 || hits>3 || !probe.ammo)return null
-  guns[edge].push(take(bait,hits+Math.min(probe.ammo,2+rnd(5))))
+ const cover=stage<9?Math.min(5,Math.floor((inner.length-depth)/2)):rnd(2)
+ if(inner.length<depth+cover+2)return null
+ const fill=(lane,count)=>{
+  for(let i=0;i<count;i++)guns[lane].push(inner.splice(rnd(inner.length),1)[0])
  }
- const order=[]
- const key=stage>=9?lanes.splice(rnd(3),1)[0]:stage===4 && rnd(2)?other:front
- const blocked=stage>=9?lanes.splice(rnd(2),1)[0]:3-key
- const decoys=stage>=9?[edge,lanes[0]]:[0,3]
- for(const lane of decoys){
-  const length=stage>=9?ends-rnd(3):ends
-  for(let j=0;j<length;j++)order.push(lane)
- }
- for(let j=0;j<depth;j++)order.push(key)
- const cover=stage<9?depth+1:rnd(3)
- for(let j=0;j<cover;j++)order.push(blocked)
- let remaining=inner.reduce((sum,c)=>sum+stock[c],0)
- if(remaining<order.length)return null
- for(const [i,lane] of order.entries()){
-  const available=inner.filter(c=>stock[c])
-  const c=available[rnd(available.length)]
-  const ammo=Math.min(stock[c],remaining-order.length+i+1,1+rnd(stage>=9?5:3))
-  guns[lane].push(take(c,ammo))
-  remaining-=ammo
- }
- const chunk=stage===1?5:stage===4?6:stage<=10?7:8
+ fill(key,depth)
+ fill(blocked,cover)
+ const ends=Math.min(inner.length,8+rnd(5))
+ fill(edge,stage<9?0:Math.floor(ends/2))
+ fill(lanes[0],stage<9?ends:Math.ceil(ends/2))
+ const chunk=stage===1?3+rnd(2):stage===4?5:stage<=10?6:7
  if(stage>=9)guns[blocked].push({...take(rim,chunk),lock:opener.ammo+4+rnd(3)})
  guns[key].push(take(rim,chunk+1))
- const tail=[]
+ const tail=inner.map(g=>({...g,key:2+rnd(100)/100}))
  for(const c of Object.keys(stock)){
   while(stock[c]>0){
-   const size=chunk-1+rnd(3)
-   const gun=take(c,stock[c]<=size+2?stock[c]:size)
+   const size=Math.max(3,chunk-1+rnd(3))
+   const gun=take(c,size)
    tail.push({...gun,key:(c===rim?0:open.has(c)?1:2)+rnd(stage>=16?350:150)/100})
   }
  }
  tail.sort((a,b)=>a.key-b.key)
  const start=guns.map(q=>q.length)
  for(const g of tail){
-  const shortest=Math.min(...guns.map(q=>q.length))
-  const choices=guns.filter(q=>q.length<=shortest+1)
+  if(stage<9 && g.c===rim && guns[key].length<12){guns[key].push(g);continue}
+  const shortest=Math.min(...guns.map((q,i)=>stage<9 && i===edge?Infinity:q.length))
+  const choices=guns.filter((q,i)=>q.length<=shortest+1 && (stage>=9 || i!==edge))
   choices[rnd(choices.length)].push(g)
  }
  if(stage>=10){
@@ -200,7 +213,7 @@ export function buildWave(wave,kind,seed,theme){
    if(!link(side,guns[side].length-1-rnd(3),guns[side+1].length-1-rnd(3),2))return null
    if(stage===31 && rnd(2))link(2-side,guns[2-side].length-1,guns[3-side].length-1,3)
   }
-  if(stage>=16)guns[lanes[0]][1].lock=12+rnd(10)
+  if(stage>=16 && guns[lanes[0]][1])guns[lanes[0]][1].lock=12+rnd(10)
  }
  const deep=guns.flatMap(q=>q.slice(2)).filter(g=>!g.link && !g.lock && g.c!==rim)
  const masks=stage===1?1+rnd(2):stage===4?3:stage<=10?4:6

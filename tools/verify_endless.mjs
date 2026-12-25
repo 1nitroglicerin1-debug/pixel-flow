@@ -5,7 +5,8 @@ import {generateWave,fallbackWave,buildWave} from '../js/endless.js'
 import {Engine} from '../js/engine.js'
 import {initial,solve,advance,totals,exposed} from '../js/solver.js'
 import {palette} from '../js/config.js'
-import {liveStart,SmartHumanBot,spam} from './bots.mjs'
+import {queueError} from './quality.mjs'
+import {SmartHumanBot,spam} from './bots.mjs'
 
 const between=(n,min,max)=>assert(n>=min && n<=max,`${n} outside [${min}, ${max}]`)
 function inventory(e){
@@ -33,7 +34,7 @@ function verify(level,w){
  const count=Object.keys(totals(s.cells)).length
  between(count,w<=8?4:w<=30?5:6,w<=3?4:w<=15?5:6)
  assert(count>exposed(s).size)
- assert(liveStart(s))
+ assert.equal(queueError(level),null,'queue quality wave '+w)
  const guns=s.lanes.flat(),masked=guns.filter(g=>g.hidden).length
  between(masked,1,w<=3?2:6)
  assert(s.lanes.every(q=>q.length && !q[0].hidden))
@@ -88,7 +89,7 @@ function report(rows){
  const bots=['A','B','C'].map(key=>rate(tested,key))
  assert.deepEqual(bots,[0,0,0])
  const ms=rows.map(r=>r.ms)
- assert(mean(ms)<40 && Math.max(...ms)<150)
+ assert(mean(ms)<10 && Math.max(...ms)<50)
  const stats=k=>range(rows.map(r=>r[k]))
  console.log('waves',Math.min(...rows.map(r=>r.wave)),Math.max(...rows.map(r=>r.wave)),
   'ms',stats('ms'),'moves',stats('moves'),'launches',stats('launches'),'peak',stats('peak'),

@@ -21,6 +21,7 @@ async def scenario(browser,w,h):
     async def attach():
         # Keep observation in a private Playwright handle. No window globals or state writes.
         return await asyncio.wait_for(p.evaluate_handle("""async()=>{
+          await import('/js/main.js')
           const {UI}=await import('/js/ui.js')
           const {Engine}=await import('/js/engine.js')
           const draw=UI.prototype.draw,boost=Engine.prototype.boost
@@ -47,7 +48,7 @@ async def scenario(browser,w,h):
             // Also observe a page between animation frames after reload.
             dispatchEvent(new Event('resize'))
           })
-        }"""),timeout=15)
+        }"""),timeout=30)
 
     async def wait(expr):
         await p.wait_for_function('v=>'+expr,arg=v,timeout=20000)
@@ -110,7 +111,7 @@ async def scenario(browser,w,h):
       }
       return [times.reduce((a,b)=>a+b)/times.length,Math.max(...times)]
     }""")
-    assert gen_avg<40 and gen_max<150,(gen_avg,gen_max)
+    assert gen_avg<10 and gen_max<50,(gen_avg,gen_max)
     # Check rendered text bounds against HUD controls for every title and motif.
     collisions=await v.evaluate("""async v=>{
       const {UI}=await import('/js/ui.js'),{Engine}=await import('/js/engine.js')
@@ -184,7 +185,28 @@ async def scenario(browser,w,h):
     await click('reset')
     await click('shuffle')
     assert await v.evaluate("v=>v.e.s.lanes.map(q=>q.filter(g=>g.linkId).map(g=>g.uid))")==[[left],[right],[],[]]
+    async def check_pill():
+        count=await v.evaluate("v=>v.launches.length")
+        pages=await v.evaluate("""v=>{
+          const pills=v.ui.hits.filter(b=>b.action==='scroll')
+          const launches=v.ui.hits.filter(b=>b.action==='launch')
+          for(const pill of pills){
+            if(pill.h<33*v.ui.scale || pill.w<58*v.ui.scale)throw Error('Small tap area')
+            if(launches.some(b=>b.x<pill.x+pill.w && pill.x<b.x+b.w &&
+              b.y<pill.y+pill.h && pill.y<b.y+b.h))throw Error('Pill overlaps gun')
+          }
+          return pills[0].value.pages
+        }""")
+        assert pages>1
+        for offset in range(1,pages+1):
+            await click('scroll')
+            assert await v.evaluate("v=>v.ui.offset[0]")==offset%pages
+        assert await v.evaluate("v=>v.launches.length")==count
+
+    await check_pill()
     await click('magnet')
+    await check_pill()
+    assert await v.evaluate("v=>v.e.magnet")
     await click('launch',right)
     assert await v.evaluate("""(v,uid)=>!v.e.magnet && v.launches.at(-1)===uid && !v.e.reserved &&
         !v.e.s.lanes.flat().some(g=>g.linkId)""",right)
@@ -215,9 +237,27 @@ async def scenario(browser,w,h):
     v=await attach()
     assert await v.evaluate("v=>v.e.level.id===1 && v.progress.unlocked===1")
 
+    # Diamond starts at 64 tiles. The old 61-tile screenshot was after K3.
+    await load_level(8)
+    assert await v.evaluate("v=>v.e.count===64 && v.e.s.lanes.flat().every(g=>g.ammo>=3)")
+    async def diamond_shot():
+        uid=await v.evaluate("""async v=>{
+          const {ray,steps}=await import('/js/solver.js'),s=v.e.s
+          const rim=new Set(Array.from({length:steps(s.n)},(_,i)=>ray(s,i)))
+          return s.lanes.map(q=>q[0]).find(g=>!g.hidden && !g.lock && g.ammo>=2 &&
+            [...rim].filter(i=>s.cells[i]?.c===g.c).length>=2)?.uid
+        }""")
+        assert uid is not None
+        before=await v.evaluate("v=>v.e.count")
+        await click('launch',uid)
+        await finish_lap()
+        assert await v.evaluate("v=>v.e.count")<=before-2
+    await diamond_shot()
+    await wait("v.e.count===61")
+    await diamond_shot()
+    await click('reset')
     # Five blocked guns, with the final two in transit simultaneously.
-    await load_level(9)
-    for index,lane in enumerate([0,0,0,0,1]):
+    for index,lane in enumerate([0,0,0,0,2]):
         if index==3:
             await wait("v.e.s.park.length===3")
         await wait('v.e.ready')
@@ -229,7 +269,7 @@ async def scenario(browser,w,h):
     await click('rescue')
     await wait("v.e.status==='play' && v.e.s.capacity===5")
     assert before==await v.evaluate("v=>[v.e.s.park[4].uid,v.e.count,v.e.s.lanes.flat().length]")
-    uid=await v.evaluate("v=>v.e.s.lanes[2][0].uid")
+    uid=await v.evaluate("v=>v.e.s.lanes[1][0].uid")
     await click('launch',uid)
     await wait("v.e.count<v.e.total")
 
@@ -264,6 +304,11 @@ async def scenario(browser,w,h):
     await click('map')
     await click('endless')
     assert wave2==await v.evaluate("v=>v.e.level")
+
+    # Replay a certified wave with five blocked guns in the first lane.
+    seed=0
+    saved.update(endlessCurrentRun=dict(runSeed=seed,wave=2))
+    await reload_with(saved)
 
     async def fill_parking():
         for _ in range(4):
@@ -333,7 +378,7 @@ async def scenario(browser,w,h):
     await click('endless')
     assert await v.evaluate("v=>v.e.level.wave===1 && v.progress.completed.includes(9) && v.overflow===0")
     assert not errors,errors
-    print(w,h,'PASS map 7/70, pair, boosters, miss, rewarded, title; create ms',round(create_ms,3),'hint 70 ms',round(ms,2),'endless save/unlock PASS, generation avg/max ms',round(gen_avg,3),round(gen_max,2),'hint wave 35 ms',round(endless_ms,2),'errors',len(errors),'overflow 0',flush=True)
+    print(w,h,'PASS Diamond + pills normal/magnet, map 7/70, pair, boosters, miss, rewarded, title; create ms',round(create_ms,3),'hint 70 ms',round(ms,2),'endless save/unlock PASS, generation avg/max ms',round(gen_avg,3),round(gen_max,2),'hint wave 35 ms',round(endless_ms,2),'errors',len(errors),'overflow 0',flush=True)
     await p.close()
 
 async def main():

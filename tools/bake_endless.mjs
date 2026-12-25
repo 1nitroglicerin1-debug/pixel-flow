@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import {buildWave} from '../js/endless.js'
 import {initial,solve} from '../js/solver.js'
 import {optimal} from './bake.mjs'
-import {liveStart,SmartHumanBot,spam} from './bots.mjs'
+import {queueError} from './quality.mjs'
+import {SmartHumanBot,spam} from './bots.mjs'
 
 // Generate once offline. Store only PRNG seeds, never boards or solution paths.
 const pool={}
@@ -11,11 +12,11 @@ for(const stage of [1,4,9,10,16,31]){
  for(let kind=0;kind<6;kind++){
   const buckets=[[],[]]
   const limits=stage===1?[10,0]:stage===31?[3,24]:stage===16?[6,16]:[8,8]
-  for(let seed=0;seed<9000 && buckets.some((a,i)=>a.length<limits[i]);seed++){
+  for(let seed=0;seed<30000 && buckets.some((a,i)=>a.length<limits[i]);seed++){
    const l=buildWave(stage,kind,seed,0)
    if(!l)continue
    const s=initial(l)
-   if(!liveStart(s))continue
+   if(s.lanes.flat().some(g=>g.ammo===1) || queueError(l))continue
    const proof=optimal(l,4,120)
    if(!proof || proof.peak<(stage===1?1:stage===31?3:2) || stage===1 && proof.peak>2)continue
    const bot=SmartHumanBot(l)

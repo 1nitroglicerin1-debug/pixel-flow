@@ -181,7 +181,7 @@ export class UI{
    panel(mid-sw/2,qy,sw,qh,17)
    if(wide)label(L.queue,mid,qy+26,21,'#fff',4)
    const start=qy+(wide?51:6),end=qy+qh-6
-   const extra=lanes.some(q=>q.length>(wide?4:2))?21:0
+   const extra=lanes.some(q=>q.length>(wide?4:2))?32:0
    const row=wide?Math.min(fw*1.12,(end-start-extra)/4):Math.min(76,(end-start-extra)/2)
    const visible=Math.floor((end-start-extra)/row+.001)
    const links=new Map()
@@ -212,13 +212,14 @@ export class UI{
      ctx.globalAlpha=1
     })
     if(more){
-     const y=end-6
-     box(x-20,y-11,40,21,9,e.magnet?'#bc375b':'#111725','#647a98',1.3)
+     // Reserve the entire tap area below the gun rows, including in magnet mode.
+     const y=end-13,width=Math.min(58,fw-10),tap=Math.min(70,fw-2)
+     box(x-width/2,y-13,width,26,12,e.magnet?'#bc375b':'#111725','#647a98',1.3)
      const remaining=q.length-visible-offset
-     if(remaining)label('+'+remaining,x-5,y,14,'#fff',2)
-     const dx=remaining?x+11:x,d=remaining?1:-1
-     poly([dx-4,y-2*d,dx,y+2*d,dx+4,y-2*d],null,'#fff',2)
-     this.add('scroll',x-26,y-12,52,24,{i,pages:q.length-visible+1})
+     if(remaining)label('+'+remaining,x-8,y,14,'#fff',2)
+     const dx=remaining?x+14:x,d=remaining?1:-1
+     poly([dx-4,y-2*d,dx,y+2.5*d,dx+4,y-2*d],null,'#fff',2)
+     this.add('scroll',x-tap/2,y-17,tap,34,{i,pages:q.length-visible+1})
     }
    })
    this.r.links(links)

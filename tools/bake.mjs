@@ -2,135 +2,127 @@ import fs from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {levels} from '../js/levels.js'
 import {field,totals,initial,solve,fire,steps} from '../js/solver.js'
-import {spam,hits,SmartHumanBot,liveStart} from './bots.mjs'
+import {queueError} from './quality.mjs'
+import {spam,hits,SmartHumanBot} from './bots.mjs'
 
 const peaks=[
- 0,1,1,2,2,2,2,2,2,2,
+ 0,1,2,2,1,2,2,2,2,2,
  2,2,2,2,3,2,2,3,2,3,
  2,2,3,2,3,3,3,2,3,3,
  2,3,3,3,3,3,3,3,3,3,
  2,3,3,3,4,3,3,3,3,4,
  3,3,3,3,4,3,3,4,3,4,
  3,3,4,3,4,3,4,3,4,4]
-// The first two tactical puzzles split the remaining outline across the edges.
-// Tapping down the starting lane alone cannot clear the picture.
-const opening={
- 3:['Y2 Y2 Y1 Y2 Y2 Y1 O7','O2 Y2 O4 O6','Y2 K2 Y2 Y1 Y2 Y1 O7'],
- 4:['Y2 Y1 Y3 Y1 Y2 Y1 K11','K2 W2 O3 K9','Y2 Y3 Y1 Y3 Y2 Y3 K6']
+// Hand-selected routes for narrow silhouettes and the two sparse late puzzles.
+// They pass through the same inventory, opening, solver and bot gates as generated queues.
+const fixed={
+ 3:["O3 Y3","K2 Y3 Y3 Y4 Y4 O3 O5 O7 O3 O5","Y3"],
+ 4:["W2 Y3 O3","Y3 Y3 Y3 Y3 K3 K3 K3 K10 K6","K3 Y3 Y3 Y3"],
+ 5:["P5 Y3 Y3","Y3 Y3 W2 K3 K3 K7 K5 K7 K4","K3 Y3 Y3 Y3 Y3 Y4"],
+ 7:["G6 ?R3","R3 G4 R3 K3 R3 W2 G6 K5 K4 K6 K3 K6","R4"],
+ 8:["Y3 P3","G3 P3 Y5 G6 G3 G4 ?R5 R4 R4 R4 R3 R8","P7 P3"],
+ 9:["W5 B3 W3 W3","K3 B3 B4 B3 K6 K5 K8 K8","B4 ?B3 B3"],
+ 13:["Y4 P4 P4 P4 W4 P3 P3 O5","G3 P3 P4 ?P5 O6 ?O4 O5 O6 O8 O4 O4 O6","O4 P6 P3 P5 P4 P5"],
+ 22:["P3 B3 P3 B3","P5 B3 W6 W6 W7 ?W7 ?W5 W7 W6 W7 W8 W7","K5 B3 K8 K3","K3 B3 B3 K8 W6 K8"],
+ 23:["K3 W3 W3","K3 K4 K3 G6 G10 G6 G8 G7","G5 P5 W3 K3 ?G8 ?G7 G8 G8 G6 G8 G8 G6","G3 W5 W3 W3"],
+ 63:["K3 O5@11 O5 Y5 ?Y4 Y5 Y5","O3 O5@9 Y5 Y5 Y5 Y5 ?Y5","O3 K3 K3 W2 Y5~1 Y5 O5 O5 ?O5","K3~1 W2 O5@9 O5 O6 ?Y5 O5 O5"],
+ 66:["W5 O3 O5 Y4@22 Y4 Y4 ?Y4","O3 O3 W3 O3 ?O3 O3~1 O3 O3 Y4","O3 W3~1 O3 Y4@24 Y4 ?R4 R4","Y4@22 Y4 Y4 Y4 ?R5 Y4"]
 }
-function innerSizes(num,focus){
- if([53,57,60].includes(num))return [4,5,6,7,8]
- if([43,46,48,50,59,63].includes(num))return [1,1,1,2]
- if(num>=41)return [1,2,2,3,4]
- if([7,11].includes(num))return [2,2,3,3]
- if(focus)return [1,1,2]
- return num<=10?[1,2,2,3]:[2,3,3,3,4]
-}
+// Reserve the last three rounds with each split. Small accent colors
+// remain whole, even when they are buried behind the main outline.
 export function layout(l,seed){
- if(opening[l.id+1])return opening[l.id+1]
- const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- const pick=a=>a[Math.floor(rand()*a.length)]
- const s=field(l),counts=totals(s.cells),num=l.id+1,target=peaks[l.id]
- const tactical=num>=13 && num!==55 && seed%4!==0
- const pool=[],lanes=Array.from({length:l.lanes},()=>[])
- const focus=num>=41 || [5,7,11,13,28,31].includes(num)
- const start=pick([0,1,2,l.lanes-1])
- const first=pick(Object.keys(counts).filter(c=>hits(s,{c,ammo:10})>=2))
- const ammo=Math.min(counts[first],pick(focus?[2,2,3,4]:[3,4,5,6,7,9]))
- const gun={c:first,ammo}
- counts[first]-=ammo
- lanes[start].push(gun)
- const shot={...gun}
- for(let i=1;i<steps(s.n) && shot.ammo;i++)fire(s,shot,i)
- // After a cheap opener, offer partial shots before the buried continuation.
- // Place these guns outside the route to the first productive stack.
- const baits=[]
- if(tactical){
-  for(const [c,count] of Object.entries(counts)){
-   const exposed=hits(s,{c,ammo:count})
-   if(exposed<1 || exposed>3 || exposed>=count)continue
-   const ammo=Math.min(count,exposed+pick([2,3,4,5]))
-   baits.push({c,ammo})
-   counts[c]-=ammo
+ const num=l.id+1
+ if(fixed[num])return fixed[num]
+ if(num<=2)return num===1?['W2 P4','P5 R5 R5','R7 P6']:['W2 R6 G4','K3 R6 R5','R5 R5']
+ const rnd=n=>Math.floor((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296*n)
+ const pick=a=>a[rnd(a.length)]
+ const draw=a=>a.splice(rnd(a.length),1)[0]
+ const board=field(l),stock=totals(board.cells),colors=Object.keys(stock)
+ const hp=Object.values(stock).reduce((a,b)=>a+b)
+ const lanes=Array.from({length:l.lanes},()=>[])
+ const take=(c,size)=>{
+  const ammo=stock[c]<size+3?stock[c]:size
+  stock[c]-=ammo
+  return {c,ammo}
+ }
+ const active=[...lanes.keys()]
+ const start=draw(active)
+ const open=colors.filter(c=>hits(board,{c,ammo:stock[c]})>=2)
+ const first=pick(open)
+ lanes[start].push(take(first,3+rnd(num<=10?4:3)))
+ if(l.lanes===4 || !rnd(5)){
+  const available=colors.filter(c=>stock[c] && hits(board,{c,ammo:stock[c]}))
+  const partial=available.filter(c=>{
+   const n=hits(board,{c,ammo:stock[c]})
+   return n<=3 && n<stock[c]
+  })
+  const c=pick(partial.length && rnd(4)?partial:available)
+  if(!c)return
+  lanes[draw(active)].push(take(c,3+rnd(5)))
+ }
+ for(const [g] of lanes)if(g){
+  const shot={...g}
+  for(let i=1;i<steps(board.n) && shot.ammo;i++)fire(board,shot,i)
+ }
+ const hidden=[],outer=[]
+ const target=peaks[l.id],chunk=num<=10?4+rnd(4):num<=30?5+rnd(5):Math.max(3,Math.floor(hp/(24+rnd(13))))
+ const threshold=num<=15?2+rnd(6):rnd([42,67].includes(num)?12:num<=30?6:4)
+ for(const c of colors){
+  const exposed=hits(board,{c,ammo:stock[c]})
+  const inside=exposed<=threshold
+  while(stock[c]){
+   const g=take(c,inside?3+rnd(num===60?6:num<=30?1:2):Math.min(8,chunk+rnd(2)))
+   ;(inside?hidden:outer).push(g)
   }
  }
- const inner=[],outer=[]
- const compact=rand()<.45
- const small=pick(innerSizes(num,focus))
- const hp=Object.values(counts).reduce((a,b)=>a+b,0)
- const big=pick(num===7?[6,7,8,9]:[[4,5,6],[5,6,7,8],[6,7,8,9],[7,8,9,10,11,12]][l.chapter]??[18,21,24,27].map(n=>Math.max(3,Math.round(hp/n))))
- for(const [c,count] of Object.entries(counts)){
-  const available=hits(s,{c,ammo:100})
-  const threshold=num>=41?3:num===11?2:0
-  const n=available<=threshold?0:available
-  let rest=count
-  while(rest){
-   const size=n?big:small
-   const a=rest<size+(n?3:Math.min(2,size))?rest:size+Math.floor(rand()*(n?2:1))
-   pool.push({c,ammo:a,rank:n,r:rand()})
-   rest-=a
-  }
+ if(!outer.length)return
+ const key=1+rnd(l.lanes-2)
+ const others=lanes.map((_,i)=>i).filter(i=>i!==key)
+ // A lock or a short lane can replace a deep stack on thin silhouettes.
+ if(num>=26){
+  const i=draw(others)
+  const gun=draw(outer)
+  gun.lock=7+rnd(10)
+  lanes[i].push(gun)
  }
- pool.sort((a,b)=>a.r-b.r)
- for(const g of pool)(g.rank?outer:inner).push(g)
- const safe=1+Math.floor(rand()*(l.lanes-2))
- const depth=Math.max(0,target-Number(shot.ammo>0))
- // Vary the distance to the productive gun, including the decoy lanes.
- const inversion=tactical?pick([0,1,1,2]):0
- const locks=num>=26?(safe===1?2:1):-1
- const single=compact && l.lanes===4 && locks<0 && start!==safe?start:-1
- for(let j=0;j<depth;j++)for(let i=0;i<lanes.length;i++){
-  if(i===locks || i===single || !inner.length)continue
-  lanes[i].push(inner.pop())
+ const short=num>10 && rnd(2)?others.find(i=>lanes[i].length):undefined
+ const order=[key,...others.filter(i=>i!==short)]
+ for(let j=0;j<target;j++)for(const i of order)if(hidden.length)lanes[i].push(draw(hidden))
+ for(let j=0;j<2+rnd(4);j++)for(const i of others)if(i!==short && hidden.length)lanes[i].push(draw(hidden))
+ if(outer.length)lanes[key].push(draw(outer))
+ const tail=[...outer,...hidden]
+ const fill=lanes.filter((_,i)=>i!==short)
+ const funnel=(num<=30 || [42,67].includes(num)) && rnd(4)
+ if(funnel){
+  const max=num<=10?7:10
+  while(tail.length && lanes[key].length<max)lanes[key].push(draw(tail))
  }
- if(locks>=0){
-  const g=inner.pop()||outer.pop()
-  g.lock=9
-  lanes[locks].push(g)
- }
- for(const g of baits){
-  const i=pick(lanes.map((_,i)=>i).filter(i=>i!==safe && i!==locks && i!==single))
-  lanes[i].splice(Number(i===start),0,g)
- }
- const edge=rand()<.5?0:lanes.length-1
- const extra=inversion+pick(focus?[3,4,5]:[2,3,4])
- for(let j=0;j<extra;j++){
-  for(const i of [edge,lanes.length-1-edge]){
-   if(i!==single && inner.length)lanes[i].push(inner.pop())
-  }
- }
- if(outer.length)lanes[safe].push(outer.pop())
- const tail=[...outer,...inner].sort((a,b)=>a.r-b.r)
- // Alternate productive colors across lanes instead of stacking a single route.
- let last=safe
  while(tail.length){
-  const active=lanes.filter((q,i)=>i!==single)
-  const short=active.filter(q=>q.length<=Math.min(...active.map(r=>r.length))+1)
-  const alternate=short.filter(q=>q!==lanes[last])
-  const q=pick(inversion && alternate.length?alternate:short)
-  if(tail.at(-1).rank)last=lanes.indexOf(q)
-  q.push(tail.pop())
+  const min=Math.min(...fill.map(q=>q.length))
+  const q=pick(fill.filter(q=>q.length<=min+1))
+  q.push(draw(tail))
  }
- if(lanes.some(q=>!q.length))return ['']
- if(num>=31 && lanes[edge].length>2)lanes[edge][2].lock=18
+ if(lanes.some(q=>!q.length))return
+ if(num>=31){
+  const q=pick(lanes.filter(q=>q.length>2))
+  if(q)q[1+rnd(2)].lock=12+rnd(12)
+ }
  if(num>=41){
-  // Disjoint column pairs cannot form a cycle of waiting dependencies.
-  const sides=num===41?[pick([0,2])]:rand()<.5?[2,0]:[0,2]
-  for(const [i,left] of sides.entries()){
-   const a=lanes[left],b=lanes[left+1]
-   const j=i?pick([1,2,3]):pick([0,0,1])
-   const k=i?pick([1,2,3]):1-j
-   if(!a[j] || !b[k] || a[j].lock || b[k].lock)continue
-   a[j].link=b[k].link=i+1
+  const side=num===41?0:2*rnd(2)
+  for(const i of [side,2-side]){
+   const a=lanes[i],b=lanes[i+1]
+   const j=num===41?0:rnd(Math.min(4,a.length)),k=num===41?1:rnd(Math.min(4,b.length))
+   if(a[j]?.lock || b[k]?.lock || !b[k])continue
+   a[j].link=b[k].link=i===side?1:2
+   if(num===41 || rnd(3)===0)break
   }
-  if(!lanes.flat().some(g=>g.link===1))return ['']
+  if(!lanes.flat().some(g=>g.link))return
  }
  if(num>=7){
-  const deep=lanes.flatMap(q=>q.slice(1)).filter(g=>!g.lock && !g.link)
-  deep.forEach(g=>g.mask=rand())
-  if(num>=13)for(const lane of lanes)for(const g of lane.slice(1,3))g.mask=Infinity
-  const n=num<=10?(num<=8?1:2):num<=20?2+Math.floor((num-11)/4):Math.max(2,Math.min(6,Math.floor(deep.length*.28)))
-  deep.filter(g=>Number.isFinite(g.mask)).sort((a,b)=>a.mask-b.mask).slice(0,n).forEach(g=>g.hidden=true)
+  const deep=lanes.flatMap(q=>q.slice(num>=13?3:1)).filter(g=>!g.lock && !g.link)
+  const n=num<=10?1:num<=20?2+Math.floor((num-11)/4):Math.max(2,Math.min(6,Math.floor(deep.length*.28)))
+  if(deep.length<Math.min(n,2))return
+  for(let i=0;i<n && deep.length;i++)draw(deep).hidden=true
  }
  return lanes.map(q=>q.map(g=>(g.hidden?'?':'')+g.c+g.ammo+(g.lock?'@'+g.lock:'')+(g.link?'~'+g.link:'')).join(' '))
 }
@@ -149,17 +141,16 @@ const harder=new Set([13,15,17,20,22,24,26,28,30,32,34,35,37,39,40,
  42,44,45,47,49,50,51,53,54,55,57,58,59,60,61,63,64,65,67,68,69,70])
 export function assess(l,k){
  const q=layout(l,l.id*905319+k*11981+37)
- if(q.some(v=>!v))return
+ if(!q)return
  const item={...l,queue:q}
  const target=peaks[l.id],n=l.id+1
  const s=initial(item)
- if(!liveStart(s))return
+
  if(n===41 && !(s.lanes[0][0].linkId && s.lanes[1][1]?.linkId))return
  if(n===2 && !s.lanes.some(q=>!hits(s,q[0])))return
  if(n===8 && !s.lanes.some(q=>q[0].c==='G'))return
  if(n>=41 && q.join(' ').split(' ').length>45)return
- const human=SmartHumanBot(item)
- if(human.status!==(harder.has(n)?'lost':'win'))return
+ if(n>=3 && s.lanes.filter(q=>hits(s,q[0])).length<s.lanes.length-2)return
  const result=optimal(item,target,180)
  if(!result || result.peak!==target)return
  const bots=[]
@@ -169,17 +160,14 @@ export function assess(l,k){
   bots.push(r)
  }
  if(n===2 && !bots.some(b=>b.misses || b.status==='lost'))return
+ const human=SmartHumanBot(item)
+ if(human.status!==(harder.has(n)?'lost':'win') || queueError(item))return
  const moves=result.path.length
  if(n>=31 && (moves+s.lanes.flat().filter(g=>g.linkId).length/2>48 || moves<26))return
  if(n===1 && (moves<6 || moves>9) || n<=10 && moves>26)return
  return {k,q,moves,peak:target,human:human.status,bots:bots.map(b=>b.status[0]).join('')}
 }
-const seeds=[10001,10001,0,0,11438,10161,10023,10104,10042,10086,10004,10013,10204,10023,10033,10001,13202,10029,10023,10017,
- 10001,11094,10012,13219,10005,10579,10000,10233,10046,10522,
- 10002,10003,10016,10338,10000,10020,10056,10001,10005,10143,
- 10712,10043,10113,10038,10002,10173,10765,10212,10273,10005,
- 10466,10117,10459,10098,10254,10054,10068,13234,10206,11667,
- 10032,10125,12186,10237,10104,10812,10426,10172,10004,10097]
+const seeds=[0,0,0,0,0,10318,0,0,0,10099,10151,10267,0,10010,10288,10022,10021,10134,10003,10010,10136,0,0,11478,10041,10946,10001,10045,11066,10681,10878,10008,10027,12492,10618,10016,11360,10458,10014,15895,13783,11885,11693,10088,10092,11002,10017,10143,10666,10027,10320,10024,11850,10012,10790,10152,10020,10143,11278,12309,13131,10017,0,10059,10357,0,12222,10000,10051,10043]
 function bake(){
  const [from=1,to=levels.length,limit=3000,start=10000]=process.argv.slice(2).map(Number)
  const results=[]

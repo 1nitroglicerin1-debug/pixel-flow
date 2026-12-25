@@ -3,7 +3,8 @@ import {levels} from '../js/levels.js'
 import {chapters,palette} from '../js/config.js'
 import {totals,initial,advance,choices,pair,gapFrames} from '../js/solver.js'
 import {Engine} from '../js/engine.js'
-import {spam,hits,liveStart,SmartHumanBot} from './bots.mjs'
+import {queueError} from './quality.mjs'
+import {spam,hits,SmartHumanBot} from './bots.mjs'
 import {optimal} from './bake.mjs'
 
 const seen=new Set(),stats=chapters.map(()=>[])
@@ -81,7 +82,7 @@ for(const [id,l] of levels.entries()){
  if(num<41)assert.equal(pairs,0)
  else {check(1,2,pairs);boosters(l)}
  assert.equal(guns.some(g=>g.lock>0),num>=26)
- if(num<=50 || num%5)assert(liveStart(s),'no live start '+num)
+ assert.equal(queueError(l),null,'queue quality '+num)
  if(num===2)assert(s.lanes.some(q=>hits(s,q[0])===0))
  if(num===8)assert(s.lanes.some(q=>q[0].c==='G'))
  const e=new Engine(l)
@@ -151,7 +152,7 @@ for(const [id,l] of levels.entries()){
 }
 const early=stats[0].slice(2)
 const wins=[0,1,2].map(m=>early.filter(r=>r.bots[m]==='win').length)
-assert(wins.every(n=>n<=2))
+assert(wins.every(n=>n/early.length<=.15))
 assert(wins.reduce((a,b)=>a+b)<=.15*early.length*3)
 console.log('Spam wins 3-10:',wins.join('/'),'of 8 each')
 let previous=0
@@ -189,7 +190,7 @@ for(const reason of ['deep','lock','space','left','right']){
  }
 }
 // Exercise a real overflow at each capacity with simultaneous blocked guns.
-for(const [id,indices] of [[9,[0,0,0,0,1]],[9,[0,0,0,0,1,1]]]){
+for(const [id,indices] of [[8,[0,0,0,0,2]],[8,[0,0,0,0,2,2]]]){
  const e=new Engine(levels[id])
  const expanded=indices.length===6
  if(expanded)e.boost('extra')
