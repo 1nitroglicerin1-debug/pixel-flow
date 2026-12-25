@@ -17,10 +17,10 @@ const green=['#60e568','#0eb146','#00622a']
 const coral=['#ff6860','#ed2247','#99072a']
 const ice=['#fff8df','#f4c985','#b77736']
 const bronze='#86421c'
-const titleBronze='#884820'
-const hudRim='#b66d32'
+const titleBronze='#995727'
+const hudRim='#ce8748'
 const menuFrame={shadow:'#54302055',base:bronze,rim:'#783917',baseWidth:1.8,rimWidth:1.6,edgeWidth:2,alpha:''}
-const hudFrame={shadow:'#79402230',base:hudRim,rim:hudRim,baseWidth:1,rimWidth:1,edgeWidth:1,alpha:'99'}
+const hudFrame={shadow:'#79402224',base:null,rim:'#ffefacb3',rimWidth:1,edgeWidth:1,alpha:'55'}
 const boosterColors=[amber,green,blue,coral]
 function gold(y,h){
  return gradient(y,h,'#fff8bc','#fed679','#ec9a37','#ffde87')
@@ -69,8 +69,8 @@ function key(x,y,w,h,paint=blue,r=14,frame=menuFrame){
 }
 function portraitKey(x,y,w,h,paint,r){
  const [top,bottom,edge]=paint
- box(x,y+2,w,h,r,edge+'99')
- box(x,y,w,h,r,gradient(y,h,top,bottom,edge),'#ffffffad',1.2)
+ box(x,y+2,w,h,r,edge+'66')
+ box(x,y,w,h,r,gradient(y,h,top,bottom,edge),'#ffffff99',1)
  box(x+3,y+2,w-6,h*.42,r-3,gradient(y,h*.45,'#ffffff50','#ffffff00'))
 }
 function guideArrow(x,y,t,direction){
@@ -98,7 +98,7 @@ function plaque(x,y,w,h,text){
 }
 function titleShadow(){
  const scale=ctx.getTransform().a
- ctx.shadowColor='#783d2099';ctx.shadowOffsetY=1.5*scale;ctx.shadowBlur=2.5*scale
+ ctx.shadowColor='#80431f80';ctx.shadowOffsetY=1.5*scale;ctx.shadowBlur=3*scale
 }
 function ribbon(x,y,w,h,text){
  local(x,y,1,()=>{
@@ -114,7 +114,7 @@ function ribbon(x,y,w,h,text){
   ctx.lineWidth=2;ctx.strokeStyle='#955224';ctx.stroke()
   for(const d of [-1,1])spark(d*(a-14),0,7,'#fff9c6')
   titleShadow()
-  label(text,0,0,h*.68,'#fff6d8',2.6,'center',titleBronze,w-44)
+  label(text,0,0,h*.68,'#fff6d8',2.4,'center',titleBronze,w-44)
  })
 }
 function jewel(x,y,size){
@@ -299,21 +299,22 @@ export class UI{
    const base=wide?(H-720)/2:0
    const tap=Math.max(40,44/s),pill=Math.max(wide?34:38,44/s)
    const extraHeight=Math.min(1,Math.max(0,(H-640)/125))
-   const top=wide?base+157:compact?62:105+25*extraHeight
-   const ph=wide?116:compact?68:49+10*extraHeight
-   const footer=wide?0:compact?10:77+10*extraHeight
+   const top=wide?base+157:compact?62:101+11*extraHeight
+   const ph=wide?116:compact?68:66+5*extraHeight
+   const footer=wide?0:compact?10:77+8*extraHeight
    // Allow for the board shadow, parking ribbon, queue edge and booster badges.
-   const gap=8+4*extraHeight
-   const boardGap=gap+3,parkGap=gap+11,boosterGap=gap+9
-   const boosterTop=H-footer+12,queueBottom=boosterTop-boosterGap
-   const reserve=top+ph+boardGap+parkGap+2*tap+pill+12+(H-queueBottom)
+   const boardGap=7+3*extraHeight,parkGap=16+2*extraHeight,boosterGap=16+2*extraHeight
+   const boosterTop=H-footer+14,queueBottom=boosterTop-boosterGap
+   // Fit either three guns or two guns and a full-height scroll target.
+   const queueMin=12+3*Math.max(49,tap,pill)
+   const reserve=top+ph+boardGap+parkGap+queueMin+(H-queueBottom)
    const size=wide?528:compact?Math.min(H-72,W-2*(Math.max(198,220/s)+19)):
     Math.min(W*.78,H-reserve,402)
    const sw=wide?276:compact?Math.min(Math.max(245,220/s),c-size/2-18):Math.min(W-24,420)
    const left=wide?c-592:c-size/2-10-sw
    const right=wide?c+316:c+size/2+10
    const mid=landscape?right+sw/2:c
-   const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):29+10*extraHeight
+   const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):29+4*extraHeight
    const wave=e.level.wave
    if(this.lesson===2 && t>=this.lessonUntil)this.lesson=0
    const guide=this.lesson && !this.modal && !e.magnet && !(this.until>t)
@@ -365,7 +366,7 @@ export class UI{
     if(wide)ribbon(0,0,captionWidth,37,caption)
     else{
      titleShadow()
-     label(caption,0,0,18,gradient(-9,19,'#fff8bd','#ffcf59'),2.6,'center',titleBronze,captionWidth)
+     label(caption,0,0,18,gradient(-9,19,'#fff8bd','#ffcf59'),2.3,'center',titleBronze,captionWidth)
     }
    },caption+document.fonts.status)
    ctx.drawImage(captionArt,c-(hard?(wide?48:30):0)-cw/2,by-ch/2,cw,ch)
@@ -373,7 +374,7 @@ export class UI{
    const tw=room+28,titleHeight=wide?96:62
    const heading=bitmap('heading',tw,titleHeight,textScale,()=>{
     titleShadow()
-    label(title,0,0,wide?54:29,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?5.5:3.2,'center',titleBronze,room)
+    label(title,0,0,wide?54:29,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?5:3,'center',titleBronze,room)
     const l=ctx.measureText(title).width/2
     if(l+14<room/2)for(const d of [-1,1])spark(d*(l+12),-d*9,wide?10:6,'#fffbc1')
    },title+document.fonts.status)
@@ -398,20 +399,20 @@ export class UI{
    }
    if(wide || !banner)for(let i=0;i<2;i++){
     const x=wide?left+21:compact?left:c-sw/2+i*(sw/2+5)
-    const y=wide?top+60+i*79:compact?60+i*42:ty+30+extraHeight*8
+    const y=wide?top+60+i*79:compact?60+i*42:ty+30+extraHeight*4
     const a=i?e.occupancy:e.count,b=i?e.limit:e.total
     const cw=wide?sw-42:compact?sw:sw/2-5,ch=wide?69:compact?33:31+4*extraHeight
     const cy=y+ch/2,ix=x+(wide?35:compact?21:17)
     if(wide){
      box(x,y+3,cw,ch,14,'#b5723638')
-     box(x,y,cw,ch,14,gradient(y,ch,'#fff2db','#fff6e3','#ffeacf'),'#cea371',1.6)
+     box(x,y,cw,ch,14,gradient(y,ch,'#fff2db','#fff6e3','#ffeacf'),'#e1ba8c',1)
     }else if(compact){
      box(x,y+3,cw,ch,14,'#bc6523',hudRim,1)
      box(x,y,cw,ch,14,gold(y,ch),hudRim,1)
-     box(x+3,y+3,cw-6,ch-6,11,gradient(y,ch,'#fff0c4','#fffae1','#ffe4a8'),'#d08731',1.1)
+     box(x+3,y+3,cw-6,ch-6,11,gradient(y,ch,'#fff0c4','#fffae1','#ffe4a8'))
     }else{
-     box(x,y+2,cw,ch,13,'#38669438')
-     box(x,y,cw,ch,13,gradient(y,ch,'#fffaf0','#ffeac7'),'#ffffffad',1)
+     box(x,y+2,cw,ch,13,'#3866942b')
+     box(x,y,cw,ch,13,gradient(y,ch,'#fffaf0','#ffeac7'))
     }
     icon(i?'belt':'cube',ix,cy,wide?60:35)
     const dx=x+(wide?72:compact?43:39),badge=wide?52:compact?50:39
@@ -423,7 +424,7 @@ export class UI{
     }
     if(i)for(let k=0;k<b;k++){
      const r=wide?6:3
-     oval(dx+r+(wide?20:11)*k,cy+(wide?13:7),r,r,k<a?'#249cff':'#dcb283','#a16b41',1)
+     oval(dx+r+(wide?20:11)*k,cy+(wide?13:7),r,r,k<a?'#249cff':'#dcb283','#b47a4477',1)
     }
     local(bx+badge/2,cy,hit && !i?1+.12*Math.sin(hit.age*Math.PI/.2):1,()=>{
      box(-badge/2,-bh/2,badge,bh,landscape?9:10,gradient(-bh/2,bh,'#aa632f','#894520'))
@@ -453,15 +454,18 @@ export class UI{
    const open=this.open
    for(let i=0;i<=slots;i++){
     if(useParking && i<slots)continue
-    const x=px+gutter+f*(i+.5),y=sy+(wide?69:compact?41:ph*.45)
-    const a=Math.min(f-(wide?7:10),wide?47:compact?39:ph*.68),width=landscape?a:f-14
+    // Leave room under the slots for the top half of the parking ribbon.
+    const x=px+gutter+f*(i+.5),y=sy+(wide?69:compact?41:ph/2-4)
+    const a=Math.min(f-(wide?7:compact?10:14),wide?47:compact?39:ph-17)
+    const width=landscape?a:f-14
+    const slotHit=landscape?tap:Math.max(tap,a)
     const warning=e.s.park.length===e.s.capacity-1 && i===e.s.capacity-1
     if(i===e.s.capacity){
      box(x-width/2,y-a/2,width,a,9,gradient(y-a/2,a,'#bc5a11','#f6b235','#ffdc65'),'#ffec93',3)
      box(x-width/2+1,y-a/2+1,width-2,a-2,8,null,'#bc721b',1.4)
      lock(x-2,y-2,a*.76)
      video(x+width*.34,y+a*.32,a*.52)
-     this.add('slot',x-f/2,y-tap/2,f,tap)
+     this.add('slot',x-f/2,y-slotHit/2,f,slotHit)
      continue
     }
     const parked=e.s.park[i]
@@ -476,7 +480,7 @@ export class UI{
     if(parked){
      const live=open.has(parked.c)
      this.r.slotFlash(i,parked.uid,x,y,a)
-     this.turret(e,parked,x,y,a*(landscape?.81:.91),t,f,tap,live,this.r.slotOffset(i,parked.uid),!live || full)
+     this.turret(e,parked,x,y,a*(landscape?.81:.76),t,f,slotHit,live,this.r.slotOffset(i,parked.uid),!live || full)
     }
    }
    if(useParking)toast(feedback,px+slots*f/2+3,sy+ph*.44,slots*f-12)
@@ -514,7 +518,8 @@ export class UI{
     q.forEach((g,index)=>{
      // Keep the playable head pinned while browsing deeper rows.
      const j=index===0?0:index-offset,shown=index===0 || j>0 && j<visible
-     const y=start+row*(j+.5),a=Math.min((fw-8)*.74,row*.82)
+     // cannon34 artwork is 1.16 times the nominal gun height.
+     const y=start+row*(j+.5),a=Math.min((fw-8)*.74,row*(landscape?.82:.79))
      const pulse=this.r.linkPulse(g.linkId)
      const cx=x+(pulse?Math.sin(pulse.age*77)*4*(1-pulse.age/.46):0)
      if(g.linkId){
@@ -527,7 +532,7 @@ export class UI{
      if(!shown)return
      const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
      const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
-     this.turret(e,g,x,y,a*(enabled?1:.91),t,fw,row,enabled,cx-x,enabled && (full || blocked))
+     this.turret(e,g,x,y,a*(enabled?1:landscape?.91:.95),t,fw,row,enabled,cx-x,enabled && (full || blocked))
      if(g.uid===aim){
       const direction=i===0?-1:1
       guideArrow(x-direction*(fw/2-9),y+a*.12,t,direction)
@@ -561,9 +566,13 @@ export class UI{
     const color=boosterColors[i]
     ctx.globalAlpha=enabled?1:.55
     press(x+bw/2,y+bh/2,this.squeeze(name,t),()=>{
-     const back=bitmap('key-'+name,bw+6,bh+20,this.r.dpr*s,()=>{
+     const back=bitmap('key-'+name,bw+6,bh+20,textScale,()=>{
       key(-bw/2,-bh/2,bw,bh,color,wide?19:13,hudFrame)
-     })
+      const scale=ctx.getTransform().a
+      ctx.shadowColor=i?color[2]:'#904414'
+      ctx.shadowOffsetY=scale;ctx.shadowBlur=1.5*scale
+      label(L[name],0,bh*.28,wide?15:compact?13:11.5,'#fff',0,'center',ink,bw-10)
+     },L[name]+document.fonts.status)
      ctx.drawImage(back,x-3,y-10,bw+6,bh+20)
      const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
      icon(name,x+bw/2,y+bh*.38,bh*(i===0?.74:.64),false,pulse)
@@ -574,7 +583,6 @@ export class UI{
       oval(badgeX,badgeY,r,r,gradient(badgeY-r,r*2,'#fffef0','#ffe191'),'#e79732',1)
       label(progress.charges[name],badgeX,badgeY,wide?16:13,ink)
      }else video(badgeX,badgeY,wide?25:20)
-     label(L[name],x+bw/2,y+bh*.78,wide?15:compact?13:11.5,'#fff',1.5,'center',i?color[2]:'#a25512',bw-10)
     })
     ctx.globalAlpha=1
     if(enabled)this.add(name,x,y,bw,bh+4)

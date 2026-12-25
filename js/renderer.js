@@ -123,8 +123,8 @@ export function glow(x,y,r,center,edge){
 function ammoLabel(g,x,y,font,muted=false){
  const white=!g.hidden && g.c==='W'
  const light=muted?'#cdd6df':'#fff'
- const dark='#50352e'
- label(g.hidden?'?':g.ammo,x,y,font,white?dark:light,white?5:6.5,'center',white?light:dark)
+ const dark='#57403a'
+ label(g.hidden?'?':g.ammo,x,y,font,white?dark:light,white?4.5:5.5,'center',white?light:dark)
 }
 export function gun(x,y,size,g,angle,{muted,locked}={}){
  const top=angle!==undefined
