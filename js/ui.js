@@ -1,6 +1,6 @@
 import {ctx,box,poly,gradient,local,label,cube,gun,ink,lock,video} from './renderer.js'
 import {endlessOpen} from './endless.js'
-import {pair} from './solver.js'
+import {pair,exposed} from './solver.js'
 import {levels} from './levels.js'
 import {palette,slots,flags} from './config.js'
 
@@ -172,7 +172,11 @@ export class UI{
     }
     if(!e.s.park[i])label('+',x,y,22,warning?'white':'#6c7d96')
     else{
-     this.turret(e,e.s.park[i],x,y,a,t,f,wide?66:52)
+     // Приглушаем пушку парковки, если её цвет сейчас не открыт (запуск всё равно запрещён).
+     const live=exposed(e.s).has(e.s.park[i].c)
+     ctx.globalAlpha=live?1:.5
+     this.turret(e,e.s.park[i],x,y,a,t,f,wide?66:52,live)
+     ctx.globalAlpha=1
      this.r.slotFlash(i,e.s.park[i].uid,x,y,a)
     }
    }

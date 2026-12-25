@@ -56,13 +56,42 @@ export function pair(s,g){
  return both.length===2 && both.every(p=>!locked(s,p))?both:null
 }
 export function choices(s){
- return [...s.park,...s.lanes.map(q=>q[0]).filter(g=>g && !locked(s,g) && pair(s,g))]
+ const queue=s.lanes.map(q=>q[0]).filter(g=>g && !locked(s,g) && pair(s,g))
+ if(!s.park.length)return queue
+ // Пустой запуск с парковки запрещён движком: берём только пушки с открытым цветом.
+ const open=exposed(s)
+ return [...s.park.filter(g=>open.has(g.c)),...queue]
+}
+// Разрядится ли группа (одна пушка или сцепленная пара) в ноль ровно за один круг.
+// Клетки — объекты {c,hp,armor}, поэтому копируем каждую; s не мутируется.
+function burstPreview(s,group){
+ const board={n:s.n,cells:s.cells.map(b=>b?{...b}:b)}
+ const guns=group.map(g=>({c:g.c,ammo:g.ammo}))
+ if(guns.length===1)lap(board,guns[0])
+ else doubleLap(board,guns)
+ return guns.every(g=>!g.ammo)
 }
 export function dead(s){
  if(s.grace)return false
  if(s.park.length<s.capacity && s.lanes.some(q=>q[0] && !locked(s,q[0]) && pair(s,q[0])))return false
  const open=exposed(s)
- return !s.park.some(g=>open.has(g.c))
+ if(s.park.some(g=>open.has(g.c)))return false
+ if(s.park.length<s.capacity)return true
+ const seen=new Set()
+ for(const q of s.lanes){
+  const g=q[0]
+  if(!g || g.hidden || locked(s,g))continue
+  const group=pair(s,g)
+  if(!group)continue
+  if(group.length===2){
+   const id=group[0].linkId
+   if(seen.has(id))continue
+   seen.add(id)
+   if(!group.some(p=>open.has(p.c)))continue
+  }else if(!open.has(g.c))continue
+  if(burstPreview(s,group))return false
+ }
+ return true
 }
 // Merge ray events in the same order as the engine's fixed ticks.
 // On a shared frame the earlier gun fires first.

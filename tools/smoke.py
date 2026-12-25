@@ -311,10 +311,13 @@ async def scenario(browser,w,h):
     await reload_with(saved)
 
     async def fill_parking():
-        for _ in range(4):
+        # Честный dead() не объявляет проигрыш на 4/4, если 0-й ряд ещё
+        # разряжает пушку в ноль за круг, поэтому парковку добивают до overflow.
+        for _ in range(5):
             uid=await v.evaluate("v=>v.e.s.lanes[0][0].uid")
             await click('launch',uid)
             await finish_lap()
+            if await v.evaluate("v=>v.ui.modal==='lost'"): break
         await wait("v.ui.modal==='lost'")
 
     await fill_parking()
@@ -325,7 +328,8 @@ async def scenario(browser,w,h):
     await finish_lap()
     await wait("v.ui.modal==='lost' && v.e.s.park.length===5")
     await click('rescue')
-    await wait("v.e.status==='play' && v.e.s.park.length===3 && v.e.clearedSlots")
+    # rescue при полной парковке уносит две крайние пушки в очереди и возвращает overflow: 5-2+1=4.
+    await wait("v.e.status==='play' && v.e.s.park.length===4 && v.e.clearedSlots")
     await click('reset')
     await fill_parking()
     await click('restartRun')

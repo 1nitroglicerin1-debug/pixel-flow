@@ -12,7 +12,7 @@ for(const stage of [1,4,9,10,16,31]){
  for(let kind=0;kind<6;kind++){
   const buckets=[[],[]]
   const limits=stage===1?[10,0]:stage===31?[3,24]:stage===16?[6,16]:[8,8]
-  for(let seed=0;seed<30000 && buckets.some((a,i)=>a.length<limits[i]);seed++){
+   for(let seed=0;seed<150000 && buckets.some((a,i)=>a.length<limits[i]);seed++){
    const l=buildWave(stage,kind,seed,0)
    if(!l)continue
    const s=initial(l)

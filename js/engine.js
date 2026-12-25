@@ -56,7 +56,11 @@ export class Engine{
     q.splice(i,1)
     if(q.length)q[0].hidden=false
    }
-  }else park.splice(index,1)
+  }else{
+   // Пустой запуск с парковки запрещён: пушка без открытого цвета вернётся с тем же ammo.
+   if(!exposed(this.s).has(g.c))return false
+   park.splice(index,1)
+  }
   this.s.grace=false
   this.hint=null
   this.pending=false
