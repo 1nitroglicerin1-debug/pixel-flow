@@ -1,6 +1,5 @@
 """Playwright test. Start the server on 127.0.0.1:8071 before running."""
 import asyncio
-import os
 from pathlib import Path
 from playwright.async_api import async_playwright
 
@@ -15,8 +14,7 @@ async def scenario(browser,w,h):
     p.on('pageerror',lambda e: errors.append(str(e)))
     p.on('console',lambda e: errors.append(e.text) if e.type=='error' else None)
     response=await p.goto(URL)
-    assert '<title>Пиксель-Поток</title>' in await response.text()
-    assert await p.title()=='Пиксель-Поток'
+    assert '<title>Блок Бум</title>' in await response.text()
 
     async def attach():
         # Keep observation in a private Playwright handle. No window globals or state writes.
@@ -41,6 +39,8 @@ async def scenario(browser,w,h):
           return new Promise(resolve=>{
             UI.prototype.draw=function(...args){
               draw.apply(this,args)
+              const small=this.hits.find(b=>Math.min(b.w,b.h)<44-1e-6)
+              if(small)throw Error('Small tap area: '+small.action+' '+small.w+'x'+small.h)
               if(this.hits.some(b=>b.x<-.01 || b.y<-.01 || b.x+b.w>innerWidth+.01 || b.y+b.h>innerHeight+.01))view.overflow++
               view.e=args[0];view.ui=this;view.progress=args[3]
               resolve(view)
@@ -88,6 +88,8 @@ async def scenario(browser,w,h):
         v=await attach()
 
     v=await attach()
+    lang=await p.evaluate("navigator.language.split('-')[0]")
+    assert await p.title()=={'en':'Block Boom','tr':'Blok Bum'}.get(lang,'Блок Бум')
     assert await p.evaluate("""['Width','Height'].every(k=>document.documentElement['scroll'+k]<=document.documentElement['client'+k])""")
     create_ms=await v.evaluate("""async()=>{
       const {levels}=await import('/js/levels.js'),{Engine}=await import('/js/engine.js')
@@ -386,9 +388,6 @@ async def scenario(browser,w,h):
     await p.close()
 
 async def main():
-    # Keep Chromium's temporary profiles under the project root.
-    for name in ('TEMP','TMP','TMPDIR'):
-        os.environ[name]=str(Path.cwd())
     async with async_playwright() as pw:
         browser=await pw.chromium.launch(args=['--disable-background-networking'])
         try:

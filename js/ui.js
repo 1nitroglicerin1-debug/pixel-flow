@@ -58,6 +58,12 @@ function key(x,y,w,h,paint=blue,r=14){
  box(x+m+2,y+m+2,w-2*m-4,h-2*m-4,r-m,glow(x+w*.42,y+h*.38,h*.61,'#ffffff27','#ffffff00'))
  oval(x+m+r*.43,y+m+r*.38,r*.22,r*.12,'#fffff8ea')
 }
+function portraitKey(x,y,w,h,paint,r){
+ const [top,bottom,edge]=paint
+ box(x,y+3,w,h,r,edge)
+ box(x,y,w,h,r,gradient(y,h,top,bottom,edge),'#ffffffba',1.5)
+ box(x+3,y+2,w-6,h*.42,r-3,gradient(y,h*.45,'#ffffff50','#ffffff00'))
+}
 function plaque(x,y,w,h,text){
  local(x,y,h/40,()=>{
   const a=w*20/h
@@ -244,8 +250,11 @@ export class UI{
    const top=wide?base+157:compact?62:105+25*extraHeight
    const ph=wide?116:compact?68:49+10*extraHeight
    const footer=wide?0:compact?10:77+10*extraHeight
-   // Leave two full rows and a separate paging target even on the shortest screens.
-   const reserve=top+ph+footer+2*tap+pill+42+extraHeight*18
+   // Allow for the board shadow, parking ribbon, queue edge and booster badges.
+   const gap=8+4*extraHeight
+   const boardGap=gap+3,parkGap=gap+11,boosterGap=gap+9
+   const boosterTop=H-footer+12,queueBottom=boosterTop-boosterGap
+   const reserve=top+ph+boardGap+parkGap+2*tap+pill+12+(H-queueBottom)
    const size=wide?528:compact?Math.min(H-72,W-2*(Math.max(198,220/s)+19)):
     Math.min(W*.78,H-reserve,402)
    const sw=wide?276:compact?Math.min(Math.max(245,220/s),c-size/2-18):Math.min(W-24,420)
@@ -268,11 +277,12 @@ export class UI{
     })
    }
    const a=wide?54:40,step=wide?67:Math.max(49,44/s)
+   const headerKey=landscape?key:portraitKey
    const buttons=wide?['map','reset','sound']:['map','sound','reset']
    buttons.forEach((name,i)=>{
     const x=wide?right+sw-27-(2-i)*step:i===0?step*.55:W-step*(2.55-i)
     press(x,ty,this.squeeze(name,t),()=>{
-     key(x-a/2,ty-a/2,a,a,blue,a*.31)
+     headerKey(x-a/2,ty-a/2,a,a,blue,a*.31)
      icon(name,x,ty,a*.62,!progress.sound)
     })
     this.add(name,x-step/2,ty-step/2,step,step)
@@ -281,7 +291,7 @@ export class UI{
    const mode=wave?'campaign':unlocked?'endless':'endlessLocked'
    const mw=wide?168:a,mx=wide?right-97:step*1.55-mw/2
    press(mx+mw/2,ty,this.squeeze(mode,t),()=>{
-    key(mx,ty-a/2,mw,a,purple,a*.31)
+    headerKey(mx,ty-a/2,mw,a,purple,a*.31)
     icon(wave?'map':'endless',mx+(wide?27:mw/2),ty,wide?36:28)
     if(wide)label(wave?L.campaign:L.endless,mx+104,ty,16,'#fff',2,'center','#65379c',113)
     if(!unlocked)lock(mx+mw-5,ty+a/2-5,18)
@@ -319,10 +329,13 @@ export class UI{
     if(wide){
      box(x,y+3,cw,ch,14,'#b5723638')
      box(x,y,cw,ch,14,gradient(y,ch,'#fff2db','#fff6e3','#ffeacf'),'#cea371',1.6)
-    }else{
+    }else if(compact){
      box(x,y+3,cw,ch,14,'#bc6523',bronze,1.3)
      box(x,y,cw,ch,14,gold(y,ch),bronze,1.4)
      box(x+3,y+3,cw-6,ch-6,11,gradient(y,ch,'#fff0c4','#fffae1','#ffe4a8'),'#d08731',1.1)
+    }else{
+     box(x,y+2,cw,ch,13,'#24466e55')
+     box(x,y,cw,ch,13,gradient(y,ch,'#fffaf0','#ffeac7'),'#ffffffcc',1.3)
     }
     icon(i?'belt':'cube',ix,cy,wide?60:35)
     const dx=x+(wide?72:compact?43:39),badge=wide?52:compact?50:39
@@ -336,16 +349,13 @@ export class UI{
      const r=wide?6:3
      oval(dx+r+(wide?20:11)*k,cy+(wide?13:7),r,r,k<a?'#249cff':'#dcb283','#a16b41',1)
     }
-    if(!landscape){
-     box(bx-3,cy-bh/2-3,badge+6,bh+6,10,gold(y,ch),bronze,1.4)
-     stud(bx+badge/2,cy+bh/2+3,2.4)
-    }
     local(bx+badge/2,cy,hit && !i?1+.12*Math.sin(hit.age*Math.PI/.2):1,()=>{
-     box(-badge/2,-bh/2,badge,bh,9,wide?'#e4bc90':gradient(-bh/2,bh,'#fab634','#d77003'),wide?'#b98253':'#a45513',1.4)
+     if(landscape)box(-badge/2,-bh/2,badge,bh,9,wide?'#e4bc90':gradient(-bh/2,bh,'#fab634','#d77003'),wide?'#b98253':'#a45513',1.4)
+     else box(-badge/2,-bh/2,badge,bh,10,gradient(-bh/2,bh,'#c37940','#995128'))
      label(i?a+'/'+b:a,0,0,wide?23:16,'#fffde6',wide?2.5:2,'center',ink,badge-4)
     })
    }
-   const sy=wide?top+24:compact?68:btm+9+extraHeight*10
+   const sy=wide?top+24:compact?68:btm+boardGap
    const gutter=wide?Math.min(10,(sw-220/s)/2):0,f=(sw-2*gutter)/(slots+1),px=mid-sw/2
    box(px,sy+7,sw,ph,18,'#34507344')
    box(px,sy+5,sw,ph,18,gradient(sy,ph,'#eefaff','#76a8d1'),'#51799a',1.6)
@@ -373,11 +383,12 @@ export class UI{
      this.add('slot',x-f/2,y-tap/2,f,tap)
      continue
     }
-    box(x-width/2,y-a/2,width,a,9,gradient(y-a/2,a,'#679acc','#aacce5','#b4d7f0'),'#effbff',2)
     const parked=e.s.park[i]
+    const quiet=!landscape && !parked
+    box(x-width/2,y-a/2,width,a,9,gradient(y-a/2,a,'#679acc','#aacce5','#b4d7f0'),quiet?'#effbff99':'#effbff',quiet?1:2)
     if(!parked){
      ctx.setLineDash([4,3])
-     box(x-width/2+4,y-a/2+4,width-8,a-8,6,null,'#5781a6',1.2)
+     box(x-width/2+4,y-a/2+4,width-8,a-8,6,null,quiet?'#5781a694':'#5781a6',1.2)
      ctx.setLineDash([])
     }
     if(warning)box(x-width/2,y-a/2,width,a,9,'rgba(250,35,55,'+(.60+.25*Math.sin(t*7))+')','#ff4057',2)
@@ -387,8 +398,8 @@ export class UI{
      this.turret(e,parked,x,y,a*(landscape?.81:.91),t,f,tap,live,this.r.slotOffset(i,parked.uid),!live || full)
     }
    }
-   const qy=wide?top+190:compact?sy+ph+24:sy+ph+20
-   const qh=wide?333:H-qy-footer
+   const qy=wide?top+190:compact?sy+ph+24:sy+ph+parkGap
+   const qh=wide?333:compact?H-qy-footer:queueBottom-qy
    const lanes=e.s.lanes,inset=wide?10:4,fw=(sw-2*inset)/lanes.length
    wood(px,qy,sw,qh)
    if(landscape)plaque(mid,qy+3,wide?168:118,wide?38:24,L.queue)
@@ -450,7 +461,7 @@ export class UI{
     const bh=wide?86:compact?Math.min(77,(H-panelY-58)/2):footer-25
     const bw=wide?100:compact?Math.min((sw-30)/2,bh*1.35):Math.min(sw/4-12,bh*1.25)
     const x=landscape?left+sw/2+(i%2-.5)*(bw+(wide?20:10))-bw/2:px+(i+.5)*sw/4-bw/2
-    const y=landscape?panelY+(wide?39:23)+Math.floor(i/2)*(bh+(wide?17:12)):H-footer+12
+    const y=landscape?panelY+(wide?39:23)+Math.floor(i/2)*(bh+(wide?17:12)):boosterTop
     const enabled=!(i===1 && e.s.capacity>slots || i>=2 && !lanes.some(q=>q.length))
     const color=[amber,green,blue,coral][i]
     ctx.globalAlpha=enabled?1:.55
