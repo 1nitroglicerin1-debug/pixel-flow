@@ -29,8 +29,17 @@ function icon(type,x,y,size,muted=false){
    ctx.stroke()
   }
   if(type==='reset'){
-   ctx.beginPath();ctx.arc(0,1,13,-1,4.14);ctx.strokeStyle='white';ctx.lineWidth=5;ctx.stroke()
-   poly([-16,-16,-15,-3,-3,-6],'white')
+   const r=13,h=2.5,turn=Math.PI*1.5
+   ctx.rotate(-Math.PI/3)
+   ctx.beginPath()
+   ctx.arc(0,0,r+h,0,turn)
+   ctx.lineTo(0,-r-6)
+   ctx.lineTo(9,-r)
+   ctx.lineTo(0,-r+6)
+   ctx.arc(0,0,r-h,turn,0,true)
+   ctx.arc(r,0,h,Math.PI,0)
+   ctx.closePath()
+   ctx.fillStyle='white';ctx.fill()
   }
   if(type==='map'){
    poly([-17,-11,-6,-16,6,-11,17,-16,17,11,6,16,-6,11,-17,16],'#fff')
@@ -57,10 +66,13 @@ function icon(type,x,y,size,muted=false){
    stroke([-8,0,8,0],5);stroke([0,-8,0,8],5)
   }
   if(type==='shuffle'){
+   ctx.lineJoin='round'
    for(const d of [1,-1]){
-    const p=[-16,d*10,-10,d*10,8,-d*10,13,-d*10]
-    stroke(p,9,ink);stroke(p,5,d===1?'#e1f4ff':'#64c0ff')
-    poly([8,-d*10-8,20,-d*10,8,-d*10+8],d===1?'#e1f4ff':'#64c0ff')
+    const color=d===1?'#e1f4ff':'#64c0ff'
+    const p=[-16,d*10,-10,d*10,7,-d*10,11,-d*10]
+    const head=[9,-d*10-7,20,-d*10,9,-d*10+7]
+    stroke(p,9,ink);poly(head,ink,ink,4)
+    stroke(p,5,color);poly(head,color)
    }
   }
   if(type==='magnet')local(0,0,1,()=>{
