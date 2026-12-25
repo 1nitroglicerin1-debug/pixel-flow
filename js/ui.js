@@ -357,13 +357,12 @@ export class UI{
    })
    this.add(mode,mx-(step-a)/2,ty-step/2,mw+step-a,step)
    const caption=wave?L.wave(wave)+' · '+L.best(progress.endlessBestWave):L.level+' '+(id+1)
-   const hard=!wave && id%5===4,by=ty-(wide?23:14)
+   // On phones, show difficulty on the level map and keep the HUD number centered.
+   const showDifficulty=wide && !wave && id%5===4,by=ty-(wide?23:14)
    const room=wide?403:W-4.3*step
-   // Center the number and difficulty together, including both ribbon tails.
-   const badgeWidth=wide?84:56,badgeGap=wide?10:8
-   const badgeSpace=hard?badgeWidth+badgeGap:0
-   const captionWidth=wide?(wave?290:hard?157:194):hard?Math.min(106,room-badgeSpace):room
-   const captionX=c-badgeSpace/2
+   const badgeWidth=84,badgeGap=10
+   const captionWidth=wide?(wave?290:showDifficulty?157:194):room
+   const captionX=showDifficulty?c-(badgeWidth+badgeGap)/2:c
    const cw=captionWidth+(wide?52:14),ch=wide?76:34
    const textScale=Math.max(2,this.r.dpr*s)
    const captionArt=bitmap('caption',cw,ch,textScale,()=>{
@@ -383,11 +382,11 @@ export class UI{
     if(l+14<room/2)for(const d of [-1,1])spark(d*(l+12),-d*9,wide?10:6,'#fffbc1')
    },title+document.fonts.status)
    ctx.drawImage(heading,c-tw/2,titleY-titleHeight/2,tw,titleHeight)
-   if(hard){
-    const bw=badgeWidth,bh=wide?23:17
-    const x=captionX+captionWidth/2+(wide?22:0)+badgeGap+bw/2
+   if(showDifficulty){
+    const bw=badgeWidth,bh=23
+    const x=captionX+captionWidth/2+22+badgeGap+bw/2
     box(x-bw/2,by-bh/2,bw,bh,bh/2,gradient(by-bh/2,bh,'#ff8480','#f12655'),'#fff3cd',1.6)
-    label(L.hard,x,by,wide?14:10,'white',1.5,'center','#b82653',bw-6)
+    label(L.hard,x,by,14,'white',1.5,'center','#b82653',bw-6)
    }
    this.r.board(e,c-size/2,top,size,t)
    const hit=this.r.fx.findLast(f=>f.type==='pop' && f.age<.2)
