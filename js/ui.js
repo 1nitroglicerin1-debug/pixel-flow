@@ -1,5 +1,5 @@
 import {sprites} from './assets.js'
-import {ctx,bitmap,box,poly,gradient,local,label,cube,gun,ink,lock,video,oval,glow,spark,paint} from './renderer.js'
+import {ctx,bitmap,box,poly,gradient,local,label,cube,gun,ink,lock,video,oval,glow,spark,paint,exitIcon} from './renderer.js'
 import {endlessOpen} from './endless.js'
 import {pair,exposed} from './solver.js'
 import {levels} from './levels.js'
@@ -15,6 +15,7 @@ const purple=['#ce81ff','#9441ec','#512194']
 const amber=['#fff24f','#ffbf12','#c46209']
 const green=['#60e568','#0eb146','#00622a']
 const coral=['#ff6860','#ed2247','#99072a']
+const exitAmber=['#ffd155','#f9921d','#b4530a']
 const ice=['#fff8df','#f4c985','#b77736']
 const bronze='#86421c'
 const titleBronze='#995727'
@@ -183,6 +184,7 @@ function drawIcon(type,x,y,size,muted,image){
    ctx.closePath()
    ctx.fillStyle='#e7faff';ctx.fill()
   }
+  if(type==='exit')exitIcon()
   if(type==='map'){
    poly([-17,-11,-6,-16,6,-11,17,-16,17,11,6,16,-6,11,-17,16],gradient(-16,32,'#92dfff','#6dc574','#148f44'),'#fff',2)
    stroke([-6,-15,-6,11],1.6,'#dafff4');stroke([6,-11,6,15],1.6,'#dafff4')
@@ -362,9 +364,9 @@ export class UI{
    const unlocked=endlessOpen(progress)
    const mode=wave?'campaign':unlocked?'endless':'endlessLocked'
    press(mx+mw/2,ty,this.squeeze(mode,t),()=>{
-    headerKey(mx,ty-a/2,mw,a,purple,a*.31,hudFrame)
-    icon(wave?'map':'endless',mx+(wide?27:mw/2),ty,wide?36:28)
-    if(wide)label(wave?L.campaign:L.endless,mx+104,ty,16,'#fff',2,'center','#65379c',113)
+    headerKey(mx,ty-a/2,mw,a,wave?exitAmber:purple,a*.31,hudFrame)
+    icon(wave?'exit':'endless',mx+(wide?27:mw/2),ty,wide?36:28)
+    if(wide)label(wave?L.campaign:L.endless,mx+104,ty,16,'#fff',2,'center',wave?'#8a3d05':'#65379c',113)
     if(!unlocked)lock(mx+mw-5,ty+a/2-5,18)
    })
    this.add(mode,mx-(step-a)/2,ty-step/2,mw+step-a,step)

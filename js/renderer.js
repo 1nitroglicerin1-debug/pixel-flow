@@ -107,6 +107,19 @@ export function video(x,y,s){
   for(const a of [-11,8])for(const b of [-6,-1,4])box(a,b,3,3,1,'#9b531b')
  })
 }
+// Door left ajar with a fat arrow leaving it: "exit back to campaign".
+// Drawn in the caller's icon space (already scaled so 40 = icon size).
+export function exitIcon(){
+ const bar=5.4,head=9
+ ctx.lineCap='butt'
+ ctx.beginPath()
+ ctx.moveTo(-3,-13);ctx.lineTo(14,-13);ctx.lineTo(14,13);ctx.lineTo(-3,13)
+ ctx.lineWidth=bar;ctx.strokeStyle='#fff';ctx.stroke()
+ ctx.lineCap='round'
+ ctx.beginPath();ctx.moveTo(5,0);ctx.lineTo(-6,0)
+ ctx.lineWidth=bar;ctx.strokeStyle='#fff';ctx.stroke()
+ poly([-20,0,-6,-head,-6,head],'#fff')
+}
 export function oval(x,y,rx,ry,fill,line,width=1){
  ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,2*Math.PI)
  if(fill){ctx.fillStyle=fill;ctx.fill()}
