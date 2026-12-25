@@ -349,6 +349,9 @@ function beltSegment(){
  beltPlate()
  beltArrow()
 }
+// In the board's 1000-unit square, share the same grid and track with the effects.
+const standardBoard={inset:128,track:63,belt:1}
+const portraitBoard={inset:96,track:53,belt:.8}
 // Rotate one shared set of vertices per frame while keeping the lighting fixed.
 const gear=[],teeth=new Float64Array(80)
 for(let j=0;j<10;j++)for(const [f,r] of [[0,37],[.14,46],[.44,46],[.58,37]]){
@@ -463,33 +466,40 @@ export class Renderer{
    ctx.restore()
   }
  }
- tiles(cells,n,transform){
+ tiles(cells,n,transform,inset){
   // The board's 1000 local units include both the UI scale and the canvas DPR.
   const pixels=Math.round(1000*transform.a)
-  if(!this.plate || this.plate.width!==pixels || this.gridSize!==n){
+  if(!this.plate || this.plate.width!==pixels || this.gridSize!==n || this.inset!==inset){
    this.plate??=document.createElement('canvas')
    this.plate.width=this.plate.height=pixels
    this.gridSize=n
+   this.inset=inset
    this.lastCells=new Array(cells.length)
    this.plateCtx=this.plate.getContext('2d')
    this.plateCtx.setTransform(pixels/1000,0,0,pixels/1000,0,0)
    this.plateCtx.lineJoin=this.plateCtx.lineCap='round'
    const screen=ctx
    ctx=this.plateCtx
-   box(96,96,808,800,41,gradient(96,800,'#fff5b4','#f9c25e','#ffc962'),'#292d3c',5)
-   box(102,102,796,786,36,null,'#ffe593',4)
-   box(113,113,774,762,28,gradient(113,762,'#b16b35','#ffdfa0','#ffe9b7'),'#9d5328',5)
-   box(119,120,762,753,23,gradient(120,754,'#de9d60','#ffe2ab','#ffdfa6'))
+   if(inset===portraitBoard.inset){
+    box(80,80,840,834,32,gradient(80,834,'#fff5b4','#f9c25e','#ffc962'),'#292d3c',5)
+    box(85,85,830,824,28,null,'#ffe593',3)
+    box(90,90,820,816,20,gradient(90,816,'#b16b35','#ffdfa0','#ffe9b7'),'#9d5328',4)
+   }else{
+    box(96,96,808,800,41,gradient(96,800,'#fff5b4','#f9c25e','#ffc962'),'#292d3c',5)
+    box(102,102,796,786,36,null,'#ffe593',4)
+    box(113,113,774,762,28,gradient(113,762,'#b16b35','#ffdfa0','#ffe9b7'),'#9d5328',5)
+    box(119,120,762,753,23,gradient(120,754,'#de9d60','#ffe2ab','#ffdfa6'))
+   }
    ctx=screen
   }
   // Cells are immutable. Repaint only sockets whose contents changed.
-  const screen=ctx,unit=744/n
+  const screen=ctx,unit=(1000-2*inset)/n
   ctx=this.plateCtx
   for(let i=0;i<cells.length;i++){
    const b=cells[i]
    if(this.lastCells[i]===b)continue
    this.lastCells[i]=b
-   const x=128+(i%n+.5)*unit,y=128+(Math.floor(i/n)+.5)*unit
+   const x=inset+(i%n+.5)*unit,y=inset+(Math.floor(i/n)+.5)*unit
    local(x,y,unit/100,()=>{
     box(-50,-50,100,100,0,'#ffdfa6')
     box(-46,-45,92,92,14,'#ffeab9')
@@ -523,19 +533,20 @@ export class Renderer{
    })
   }
  }
- board(e,x,y,size,t){
-  const {n,cells}=e.s, unit=744/n
-  const grid=i=>128+(i+.5)*unit
+ board(e,x,y,size,t,portrait=false){
+  const {inset,track,belt}=portrait?portraitBoard:standardBoard
+  const {n,cells}=e.s,unit=(1000-2*inset)/n,far=1000-track
+  const grid=i=>inset+(i+.5)*unit
   const center=i=>[grid(i%n),grid(Math.floor(i/n))]
   const position=p=>{
    p=Math.max(0,Math.min(p,4*(n+1)))
    const side=Math.floor(p/(n+1))%4,k=p%(n+1)
-   const z=k<1?63+(grid(0)-63)*k:k>n?grid(n-1)+(937-grid(n-1))*(k-n):grid(k-1)
+   const z=k<1?track+(grid(0)-track)*k:k>n?grid(n-1)+(far-grid(n-1))*(k-n):grid(k-1)
    // Turn between the last ray on one side and the first ray on the next.
    const corner=k<1 && p>=1?(k-1)/2:k>n?(k-n)/2:0
    const angle=-(side+corner)*Math.PI/2
-   const x=side===0?z:side===1?937:side===2?1000-z:63
-   const y=side===0?937:side===1?1000-z:side===2?63:z
+   const x=side===0?z:side===1?far:side===2?1000-z:track
+   const y=side===0?far:side===1?1000-z:side===2?track:z
    return [x,y,angle]
   }
   const shock=this.fx.find(f=>f.type==='crack' && f.age<.12)
@@ -547,15 +558,16 @@ export class Renderer{
    const segment=bitmap('belt',74,86,scale,beltSegment)
    const plate=bitmap('plate',74,86,scale,beltPlate)
    const arrow=bitmap('arrow',74,86,scale,beltArrow)
+   const beltY=far-499-43*belt
    for(let k=0;k<4;k++)local(500,500,1,()=>{
     for(let i=0;i<13;i++){
      const a=-410+(i+(t*.72)%1)*68
-     const edge=387-Math.abs(a)
+     const edge=(portrait?404:387)-Math.abs(a)
      if(edge<0)continue
-     ctx.drawImage(edge>=12?segment:plate,a-37,395,74,86)
+     ctx.drawImage(edge>=12?segment:plate,a-37,beltY,74,86*belt)
      if(edge<12){
       ctx.globalAlpha=edge/12
-      ctx.drawImage(arrow,a-37,395,74,86)
+      ctx.drawImage(arrow,a-37,beltY,74,86*belt)
       ctx.globalAlpha=1
      }
     }
@@ -567,7 +579,7 @@ export class Renderer{
    }
    // Both adjacent runs must be behind the corner gear.
    for(let k=0;k<4;k++)local(500,500,1,()=>{
-    local(-436,435,1,()=>{
+    local(track-499,498-track,belt,()=>{
      oval(0,3,48,48,'#18273c')
      poly(teeth,gradient(-45,90,'#ecfaff','#a0bcd5','#6482a5','#afcce8'),'#1a283c',3)
      oval(0,0,32,32,glow(-10,-16,48,'#eefaff','#7191b6'))
@@ -575,7 +587,7 @@ export class Renderer{
      oval(-7,-10,7,4,'#fffbc481')
     })
    },-k*Math.PI/2)
-   this.tiles(cells,n,transform)
+   this.tiles(cells,n,transform,inset)
    for(const g of e.active){
     if(g.pos<0)continue
     const [a,b,r]=position(g.pos)
@@ -588,23 +600,23 @@ export class Renderer{
     const launch=this.fx.findLast(f=>f.type==='launch' && f.uid===g.uid && f.age<.18)
     const phase=launch?launch.age/.18:1
     if(launch){
-     const d=76+phase*76
+     const d=(76+phase*76)*belt
      ctx.save()
      ctx.globalAlpha=(1-phase)**2
-     box(63-d/2,937-d/2,d,d,d/2,null,paint[g.c],7)
+     box(track-d/2,far-d/2,d,d,d/2,null,paint[g.c],7)
      ctx.restore()
     }
     const bounce=Math.sin(phase*Math.PI*2)*(1-phase)*.32
     local(a,b,1,()=>{
      ctx.scale(1+bounce,1-bounce)
-     gun(0,0,100,g,r)
+     gun(0,0,100*belt,g,r)
     })
    }
    for(const f of this.fx){
     if(f.type!=='pop' && f.type!=='crack' && f.type!=='burst')continue
     const [a,b,angle]=position(f.j??f.pos)
     const [u,v]=f.i==null?[a,b]:center(f.i),z=f.age/.46
-    const mx=a+Math.sin(angle)*69,my=b-Math.cos(angle)*69
+    const mx=a+Math.sin(angle)*69*belt,my=b-Math.cos(angle)*69*belt
     ctx.save()
     if(f.i!=null && (f.first || f.age<.11)){
      ctx.globalAlpha=f.first?1:1-f.age/.11

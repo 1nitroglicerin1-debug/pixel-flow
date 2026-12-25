@@ -249,6 +249,25 @@ function preview(level,x,y,size){
   if(c!=='.')box(x+u*i,y+u*j,u+.2,u+.2,.5,paint[c])
  }
 }
+function portraitLayout(W,H,step,tap){
+ // Reserve three independent targets per lane (the last can be a scroll button).
+ // Spend height on the square first, then grow the controls with any surplus.
+ const header=step+40,parking=tap+4,keys=Math.max(46,tap)
+ // CSS already excludes the OS insets. Only the key bevel and shadow extend below.
+ const queue=3*tap+8,bottom=9
+ const boardGap=5,parkGap=8,boosterGap=12
+ const available=H-header-parking-queue-keys-bottom-boardGap-parkGap-boosterGap
+ const size=Math.min(W*.93,available)
+ const spare=available-size,room=Math.min(1,spare/90)
+ const margin=Math.max(0,spare-110)/2
+ const ty=step/2+1+margin+room*4
+ const top=header+margin+room*15
+ const ph=parking+room*14,boosterHeight=keys+room*11
+ const boosterTop=H-margin-bottom-boosterHeight
+ return {ty,top,size,ph,boosterHeight,boosterTop,
+  sy:top+size+boardGap+room*4,parkGap:parkGap+room*4,
+  queueBottom:boosterTop-boosterGap-room*3}
+}
 export class UI{
  constructor(renderer,strings){
   this.r=renderer;this.l=strings
@@ -271,18 +290,19 @@ export class UI{
  add(action,x,y,w,h,value){
   this.hits.push({action,x:x*this.scale,y:y*this.scale,w:w*this.scale,h:h*this.scale,value})
  }
- guide(x,y,w,step){
+ guide(x,y,w,step,headerBottom){
   const lines=step===1?this.l.aimGuide:this.l.parkGuide
   const skip=84,h=Math.max(42,44/this.scale)
   const left=x-w/2,bx=left+w-skip
-  box(left,y-19,w,42,14,'#153254')
-  box(left,y-21,w,42,14,gradient(y-21,42,'#275e91','#18375f'),'#ffdc84',1.8)
+  const portrait=headerBottom>0,half=portrait?17:21
+  box(left,y-half+2,w,half*2,14,'#153254')
+  box(left,y-half,w,half*2,14,gradient(y-half,half*2,'#275e91','#18375f'),'#ffdc84',1.8)
   oval(left+20,y,12,12,gradient(y-12,24,'#fff396','#f6a729'),'#804320',1.4)
   label(step,left+20,y,16,ink)
-  for(let i=0;i<2;i++)label(lines[i],left+39,y-8+i*16,14,i?'#ffdf84':'#fff',0,'left',ink,w-skip-45)
+  for(let i=0;i<2;i++)label(lines[i],left+39,y+(i-.5)*(portrait?14:16),portrait?13:14,i?'#ffdf84':'#fff',0,'left',ink,w-skip-45)
   box(bx,y-15,skip-6,30,10,gradient(y-15,30,'#fffae5','#ffd58e'),'#854521',1.2)
   label(this.l.skip,bx+(skip-6)/2,y,13,ink,0,'center',ink,skip-12)
-  this.add('close',bx,y-h/2,skip,h,'guide')
+  this.add('close',bx,Math.max(headerBottom,y-h/2),skip,h,'guide')
  }
  draw(e,t,dt,progress){
   this.hits.length=0
@@ -298,26 +318,16 @@ export class UI{
   local(0,0,s,()=>{
    const base=wide?(H-720)/2:0
    const tap=Math.max(40,44/s),pill=Math.max(wide?34:38,44/s)
-   const extraHeight=Math.min(1,Math.max(0,(H-640)/125))
-   const top=wide?base+157:compact?62:101+11*extraHeight
-   const ph=wide?116:compact?68:66+5*extraHeight
-   // The canvas already excludes the OS inset. Leave room for key shadows and presses.
-   const bottomGap=19/s
-   const boosterHeight=52+8*extraHeight
-   const footer=wide?0:compact?10:boosterHeight+bottomGap
-   // Allow for the board shadow, parking ribbon, queue edge and booster badges.
-   const boardGap=7+3*extraHeight,parkGap=16+2*extraHeight,boosterGap=16+2*extraHeight
-   const boosterTop=H-footer,queueBottom=boosterTop-boosterGap
-   // Fit either three guns or two guns and a full-height scroll target.
-   const queueMin=12+3*Math.max(49,tap,pill)
-   const reserve=top+ph+boardGap+parkGap+queueMin+(H-queueBottom)
-   const size=wide?528:compact?Math.min(H-72,W-2*(Math.max(198,220/s)+19)):
-    Math.min(W*.78,H-reserve,402)
+   const step=wide?67:Math.max(compact?49:44,44/s)
+   const portrait=landscape?null:portraitLayout(W,H,step,tap)
+   const top=wide?base+157:compact?62:portrait.top
+   const ph=wide?116:compact?68:portrait.ph
+   const size=wide?528:compact?Math.min(H-72,W-2*(Math.max(198,220/s)+19)):portrait.size
    const sw=wide?276:compact?Math.min(Math.max(245,220/s),c-size/2-18):Math.min(W-24,420)
    const left=wide?c-592:c-size/2-10-sw
    const right=wide?c+316:c+size/2+10
    const mid=landscape?right+sw/2:c
-   const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):29+4*extraHeight
+   const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):portrait.ty
    const wave=e.level.wave
    if(this.lesson===2 && t>=this.lessonUntil)this.lesson=0
    const guide=this.lesson && !this.modal && !e.magnet && !(this.until>t)
@@ -338,7 +348,7 @@ export class UI{
     },first+last+document.fonts.status)
     ctx.drawImage(logoText,left+96,ty-56,246,112)
    }
-   const a=wide?54:40,step=wide?67:Math.max(49,44/s)
+   const a=wide?54:40
    const headerKey=landscape?key:portraitKey
    const mw=wide?168:a,mx=wide?right-30:step*1.55-mw/2
    headerButtons.forEach((name,i)=>{
@@ -360,7 +370,7 @@ export class UI{
    this.add(mode,mx-(step-a)/2,ty-step/2,mw+step-a,step)
    const caption=wave?L.wave(wave)+' · '+L.best(progress.endlessBestWave):L.level+' '+(id+1)
    // On phones, show difficulty on the level map and keep the HUD number centered.
-   const showDifficulty=wide && !wave && id%5===4,by=ty-(wide?23:14)
+   const showDifficulty=wide && !wave && id%5===4,by=ty-(wide?23:compact?14:11)
    const room=wide?403:W-4.3*step
    const badgeWidth=84,badgeGap=10
    const captionWidth=wide?(wave?290:showDifficulty?157:194):room
@@ -371,15 +381,15 @@ export class UI{
     if(wide)ribbon(0,0,captionWidth,37,caption)
     else{
      titleShadow()
-     label(caption,0,0,18,gradient(-9,19,'#fff8bd','#ffcf59'),2.3,'center',titleBronze,captionWidth)
+     label(caption,0,0,compact?18:15,gradient(-9,19,'#fff8bd','#ffcf59'),2.3,'center',titleBronze,captionWidth)
     }
    },caption+document.fonts.status)
    ctx.drawImage(captionArt,captionX-cw/2,by-ch/2,cw,ch)
-   const title=wave?L.motifs[e.level.kind]:L.names[id],titleY=ty+(wide?34:11)
+   const title=wave?L.motifs[e.level.kind]:L.names[id],titleY=ty+(wide?34:compact?11:8)
    const tw=room+28,titleHeight=wide?96:62
    const heading=bitmap('heading',tw,titleHeight,textScale,()=>{
     titleShadow()
-    label(title,0,0,wide?54:29,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?5:3,'center',titleBronze,room)
+    label(title,0,0,wide?54:compact?29:23,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?5:3,'center',titleBronze,room)
     const l=ctx.measureText(title).width/2
     if(l+14<room/2)for(const d of [-1,1])spark(d*(l+12),-d*9,wide?10:6,'#fffbc1')
    },title+document.fonts.status)
@@ -390,13 +400,13 @@ export class UI{
     box(x-bw/2,by-bh/2,bw,bh,bh/2,gradient(by-bh/2,bh,'#ff8480','#f12655'),'#fff3cd',1.6)
     label(L.hard,x,by,14,'white',1.5,'center','#b82653',bw-6)
    }
-   this.r.board(e,c-size/2,top,size,t)
+   this.r.board(e,c-size/2,top,size,t,!landscape)
    const hit=this.r.fx.findLast(f=>f.type==='pop' && f.age<.2)
    const banner=guide || (feedback && !useParking)
    if(banner){
     const x=wide?mid:compact?left+sw/2:c
-    const y=wide?base+135:compact?96:(ty+25+top)/2
-    if(guide)this.guide(x,y,wide?sw+14:sw,this.lesson)
+    const y=wide?base+135:compact?96:top-20
+    if(guide)this.guide(x,y,wide?sw+14:sw,this.lesson,landscape?0:ty+step/2)
     else toast(feedback,x,y,sw)
    }
    if(wide){
@@ -405,9 +415,9 @@ export class UI{
    }
    if(wide || !banner)for(let i=0;i<2;i++){
     const x=wide?left+21:compact?left:c-sw/2+i*(sw/2+5)
-    const y=wide?top+60+i*79:compact?60+i*42:ty+30+extraHeight*4
     const a=i?e.occupancy:e.count,b=i?e.limit:e.total
-    const cw=wide?sw-42:compact?sw:sw/2-5,ch=wide?69:compact?33:31+4*extraHeight
+    const cw=wide?sw-42:compact?sw:sw/2-5,ch=wide?69:compact?33:28
+    const y=wide?top+60+i*79:compact?60+i*42:(ty+step/2+top-ch)/2
     const cy=y+ch/2,ix=x+(wide?35:compact?21:17)
     if(wide){
      box(x,y+3,cw,ch,14,'#b5723638')
@@ -420,7 +430,7 @@ export class UI{
      box(x,y+2,cw,ch,13,'#3866942b')
      box(x,y,cw,ch,13,gradient(y,ch,'#fffaf0','#ffeac7'))
     }
-    icon(i?'belt':'cube',ix,cy,wide?60:35)
+    icon(i?'belt':'cube',ix,cy,wide?60:compact?35:30)
     const dx=x+(wide?72:compact?43:39),badge=wide?52:compact?50:39
     const bx=x+cw-badge-(wide?12:3),bh=wide?34:ch-6
     label((i?L.belt:L.cubes)+':',dx,cy-(wide?12:i?4:0),wide?18:compact?15:13,'#75401f',0,'left',ink,bx-dx-3)
@@ -437,19 +447,26 @@ export class UI{
      label(i?a+'/'+b:a,0,0,wide?23:16,'#fffde6',0,'center',ink,badge-4)
     })
    }
-   const sy=wide?top+24:compact?68:btm+boardGap
-   const gutter=wide?Math.min(10,(sw-220/s)/2):0,f=(sw-2*gutter)/(slots+1),px=mid-sw/2
+   const sy=wide?top+24:compact?68:portrait.sy
+   const gutter=wide?Math.min(10,(sw-220/s)/2):0,px=mid-sw/2
+   const counter=landscape?0:44,slotLeft=px+gutter+counter
+   const f=(sw-2*gutter-counter)/(slots+1)
    box(px,sy+7,sw,ph,18,'#34507344')
    box(px,sy+5,sw,ph,18,gradient(sy,ph,'#eefaff','#76a8d1'),'#51799a',1.6)
    box(px,sy,sw,ph,18,gradient(sy,ph,'#daf0ff','#c5e3fc','#dbedfb'),'#7298b1',1.6)
    box(px+2,sy+2,sw-4,ph-4,16,null,'#ffffffaa',2)
-   const tab=wide?186:compact?138:121,th=wide?35:22,tag=landscape?sy+3:sy+ph
-   local(mid,tag,1,()=>{
-    const p=tab/2,q=th/2
+   const count=e.s.park.length+'/'+e.s.capacity
+   if(landscape)local(mid,sy+3,1,()=>{
+    const th=wide?35:22,p=wide?93:69,q=th/2
     poly([-p,-q,p,-q,p-5,0,p,q,-p,q,5-p,0],gradient(-q,th,'#399de5','#217fda','#1469ba'),'#104786',2)
     poly([4-p,2-q,p-4,2-q],null,'#7ecaff',1.4)
-    label(L.buffer+' '+e.s.park.length+'/'+e.s.capacity,0,0,wide?21:13,'#fff',2,'center','#12427a')
+    label(L.buffer+' '+count,0,0,wide?21:13,'#fff',2,'center','#12427a')
    })
+   else{
+    const y=sy+ph/2
+    box(px+5,y-12,counter-6,24,10,gradient(y-12,24,'#399de5','#217fda','#1469ba'),'#104786',1.5)
+    label(count,px+counter/2+2,y,15,'#fff',2,'center','#12427a')
+   }
    // A launch cooldown alone should not change the appearance of the next gun.
    const full=e.occupancy>=e.limit
    // Only a removed cell can expose a new colour. Cracking armour leaves it in place.
@@ -460,10 +477,9 @@ export class UI{
    const open=this.open
    for(let i=0;i<=slots;i++){
     if(useParking && i<slots)continue
-    // Leave room under the slots for the top half of the parking ribbon.
-    const x=px+gutter+f*(i+.5),y=sy+(wide?69:compact?41:ph/2-4)
-    const a=Math.min(f-(wide?7:compact?10:14),wide?47:compact?39:ph-17)
-    const width=landscape?a:f-14
+    const x=slotLeft+f*(i+.5),y=sy+(wide?69:compact?41:ph/2)
+    const a=Math.min(f-(wide?7:compact?10:9),wide?47:compact?39:ph-8)
+    const width=landscape?a:f-9
     const slotHit=landscape?tap:Math.max(tap,a)
     const warning=e.s.park.length===e.s.capacity-1 && i===e.s.capacity-1
     if(i===e.s.capacity){
@@ -489,18 +505,22 @@ export class UI{
      this.turret(e,parked,x,y,a*(landscape?.81:.76),t,f,slotHit,live,this.r.slotOffset(i,parked.uid),!live || full)
     }
    }
-   if(useParking)toast(feedback,px+slots*f/2+3,sy+ph*.44,slots*f-12)
-   const qy=wide?top+190:compact?sy+ph+24:sy+ph+parkGap
-   const qh=wide?333:compact?H-qy-footer:queueBottom-qy
+   if(useParking)toast(feedback,slotLeft+slots*f/2,sy+ph/2,slots*f-6)
+   const qy=wide?top+190:compact?sy+ph+24:sy+ph+portrait.parkGap
+   const qh=wide?333:compact?H-qy-10:portrait.queueBottom-qy
    const lanes=e.s.lanes,inset=wide?10:4,fw=(sw-2*inset)/lanes.length
    const frame=bitmap('queue',sw+6,qh+20,this.r.dpr*s,()=>wood(-sw/2,-qh/2,sw,qh))
    ctx.drawImage(frame,px-3,qy-10,sw+6,qh+20)
    if(landscape)plaque(mid,qy+3,wide?168:118,wide?38:24,L.queue)
-   const start=qy+(wide?36:compact?19:6),end=qy+qh-6
-   const rows=wide?3:Math.max(2,Math.min(3,Math.floor((end-start)/tap)))
+   const start=qy+(wide?36:compact?19:4),end=qy+qh-(landscape?6:4)
+   const rows=compact?Math.max(2,Math.min(3,Math.floor((end-start)/tap))):3
    const extra=lanes.some(q=>q.length>rows)?pill:0
-   const visible=wide?rows:Math.max(2,Math.min(rows,Math.floor((end-start-extra)/tap)))
-   const row=(end-start-extra)/visible
+   const space=end-start-extra
+   const visible=wide?rows:Math.max(2,Math.min(rows,Math.floor((space+1e-6)/tap)))
+   // Give the head more depth without borrowing any of the rear tap targets.
+   const row=space/visible
+   const head=landscape?row:Math.min(row*1.22,space-(visible-1)*tap)
+   const back=landscape?row:(space-head)/(visible-1)
    const links=this.links
    links.clear()
    let aim
@@ -514,9 +534,9 @@ export class UI{
     const x=px+inset+(i+.5)*fw,lane=x-fw/2+4
     box(lane,start,fw-8,end-start,12,'#222d43','#ffca87',2)
     box(lane+1,start+2,fw-10,end-start-3,11,gradient(start,end-start,'#35445e','#485872','#35445e'))
-    if(q.length)box(lane+1,start+2,fw-10,row-3,10,gradient(start,row,'#455a77','#667e98','#465975'),'#adc6db',1.3)
+    if(q.length)box(lane+1,start+2,fw-10,head-3,10,gradient(start,head,'#455a77','#667e98','#465975'),'#adc6db',1.3)
     for(let j=2;j<visible;j++){
-     const y=start+j*row
+     const y=start+head+(j-1)*back
      poly([lane+9,y,lane+fw-17,y],null,'#1d293c99',1.6)
      poly([lane+9,y+1.6,lane+fw-17,y+1.6],null,'#b4d7f055',1.4)
     }
@@ -527,7 +547,10 @@ export class UI{
      const j=index===0?0:index-offset,shown=index===0 || j>0 && j<visible
      // cannon34 artwork is 1.16 times the nominal gun height.
      const rear=index>0 && !e.magnet
-     const y=start+row*(j+.5),a=Math.min((fw-8)*.81,row*.82)*(rear?.82:1)
+     const height=index===0?head:back
+     const y=index===0?start+head/2:start+head+(j-.5)*back
+     const depth=landscape?(rear?.82:1):j===2?.78:j===1?.88:1
+     const a=Math.min((fw-8)*.81,height*.82)*depth
      const pulse=this.r.linkPulse(g.linkId)
      const cx=x+(pulse?Math.sin(pulse.age*77)*4*(1-pulse.age/.46):0)
      if(g.linkId){
@@ -540,7 +563,7 @@ export class UI{
      if(!shown)return
      const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
      const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
-     this.turret(e,g,x,y,a,t,fw,row,enabled,cx-x,enabled && (full || blocked),rear)
+     this.turret(e,g,x,y,a,t,fw,height,enabled,cx-x,enabled && (full || blocked),rear)
      if(g.uid===aim){
       const direction=i===0?-1:1
       guideArrow(x-direction*(fw/2-9),y+a*.12,t,direction)
@@ -566,10 +589,10 @@ export class UI{
     plaque(left+sw/2,panelY+3,wide?168:124,wide?38:24,L.powers)
    }
    boosters.forEach((name,i)=>{
-    const bh=wide?86:compact?Math.min(77,(H-panelY-58)/2):boosterHeight
-    const bw=wide?108:compact?Math.min((sw-30)/2,bh*1.35):Math.min(sw/4-7,bh*1.55)
+    const bh=wide?86:compact?Math.min(77,(H-panelY-58)/2):portrait.boosterHeight
+    const bw=wide?108:compact?Math.min((sw-30)/2,bh*1.35):sw/4-7
     const x=landscape?left+sw/2+(i%2-.5)*(bw+(wide?20:10))-bw/2:px+(i+.5)*sw/4-bw/2
-    const y=landscape?panelY+(wide?39:23)+Math.floor(i/2)*(bh+(wide?17:12)):boosterTop
+    const y=landscape?panelY+(wide?39:23)+Math.floor(i/2)*(bh+(wide?17:12)):portrait.boosterTop
     const enabled=!(i===1 && e.s.capacity>slots || i>=2 && !lanes.some(q=>q.length))
     const color=boosterColors[i]
     ctx.globalAlpha=enabled?1:.55
