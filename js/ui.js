@@ -359,7 +359,11 @@ export class UI{
    const caption=wave?L.wave(wave)+' · '+L.best(progress.endlessBestWave):L.level+' '+(id+1)
    const hard=!wave && id%5===4,by=ty-(wide?23:14)
    const room=wide?403:W-4.3*step
-   const captionWidth=wide?(wave?290:hard?157:194):room-(hard?64:0)
+   // Center the number and difficulty together, including both ribbon tails.
+   const badgeWidth=wide?84:56,badgeGap=wide?10:8
+   const badgeSpace=hard?badgeWidth+badgeGap:0
+   const captionWidth=wide?(wave?290:hard?157:194):hard?Math.min(106,room-badgeSpace):room
+   const captionX=c-badgeSpace/2
    const cw=captionWidth+(wide?52:14),ch=wide?76:34
    const textScale=Math.max(2,this.r.dpr*s)
    const captionArt=bitmap('caption',cw,ch,textScale,()=>{
@@ -369,7 +373,7 @@ export class UI{
      label(caption,0,0,18,gradient(-9,19,'#fff8bd','#ffcf59'),2.3,'center',titleBronze,captionWidth)
     }
    },caption+document.fonts.status)
-   ctx.drawImage(captionArt,c-(hard?(wide?48:30):0)-cw/2,by-ch/2,cw,ch)
+   ctx.drawImage(captionArt,captionX-cw/2,by-ch/2,cw,ch)
    const title=wave?L.motifs[e.level.kind]:L.names[id],titleY=ty+(wide?34:11)
    const tw=room+28,titleHeight=wide?96:62
    const heading=bitmap('heading',tw,titleHeight,textScale,()=>{
@@ -380,9 +384,10 @@ export class UI{
    },title+document.fonts.status)
    ctx.drawImage(heading,c-tw/2,titleY-titleHeight/2,tw,titleHeight)
    if(hard){
-    const x=c+(wide?103:compact?63:46),bw=wide?84:54,bh=wide?23:17
+    const bw=badgeWidth,bh=wide?23:17
+    const x=captionX+captionWidth/2+(wide?22:0)+badgeGap+bw/2
     box(x-bw/2,by-bh/2,bw,bh,bh/2,gradient(by-bh/2,bh,'#ff8480','#f12655'),'#fff3cd',1.6)
-    label(L.hard,x,by,wide?14:10,'white',1.5,'center','#b82653')
+    label(L.hard,x,by,wide?14:10,'white',1.5,'center','#b82653',bw-6)
    }
    this.r.board(e,c-size/2,top,size,t)
    const hit=this.r.fx.findLast(f=>f.type==='pop' && f.age<.2)
