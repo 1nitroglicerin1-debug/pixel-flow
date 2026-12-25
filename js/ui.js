@@ -1,11 +1,15 @@
 import {sprites} from './assets.js'
-import {ctx,box,poly,gradient,local,label,cube,gun,ink,lock,video,oval,glow,spark,paint} from './renderer.js'
+import {ctx,bitmap,box,poly,gradient,local,label,cube,gun,ink,lock,video,oval,glow,spark,paint} from './renderer.js'
 import {endlessOpen} from './endless.js'
 import {pair,exposed} from './solver.js'
 import {levels} from './levels.js'
 import {slots,flags} from './config.js'
 
 const chapterHeight=232
+const headerButtons=['map','sound','reset'],wideButtons=['map','reset','sound']
+const boosters=['hint','extra','shuffle','magnet']
+const dash=[4,3],solid=[]
+const guideShape=[-12,-5,-3,-5,-3,-11,11,0,-3,11,-3,5,-12,5]
 const blue=['#39caff','#067dea','#063a9a']
 const purple=['#ce81ff','#9441ec','#512194']
 const amber=['#fff24f','#ffbf12','#c46209']
@@ -13,6 +17,7 @@ const green=['#60e568','#0eb146','#00622a']
 const coral=['#ff6860','#ed2247','#99072a']
 const ice=['#fff8df','#f4c985','#b77736']
 const bronze='#86421c'
+const boosterColors=[amber,green,blue,coral]
 function gold(y,h){
  return gradient(y,h,'#fff8bc','#fed679','#ec9a37','#ffde87')
 }
@@ -67,9 +72,8 @@ function portraitKey(x,y,w,h,paint,r){
 function guideArrow(x,y,t,direction){
  local(x+direction*3*Math.sin(t*6),y,1,()=>{
   ctx.scale(direction,1)
-  const shape=[-12,-5,-3,-5,-3,-11,11,0,-3,11,-3,5,-12,5]
-  poly(shape,'#ffb517','#73380d',5)
-  poly(shape,gradient(-9,18,'#fff78d','#ffbf18','#ff8d11'),'#fff9d6',2)
+  poly(guideShape,'#ffb517','#73380d',5)
+  poly(guideShape,gradient(-9,18,'#fff78d','#ffbf18','#ff8d11'),'#fff9d6',2)
  })
 }
 function toast(text,x,y,w){
@@ -121,18 +125,26 @@ function press(x,y,amount,fn){
   fn()
  })
 }
-function icon(type,x,y,size,muted=false){
+function icon(type,x,y,size,muted=false,pulse=1){
  const image=sprites.get('icon_'+type)
- if(image){
-  ctx.save()
-  if(type!=='cube' && type!=='belt'){
-   const scale=ctx.getTransform().a
-   ctx.shadowColor=type==='magnet'?'#4c0828':'#60250aeb'
-   ctx.shadowBlur=size*.045*scale
-   ctx.shadowOffsetY=size*.028*scale
-  }
+ if(image && (type==='cube' || type==='belt')){
   ctx.drawImage(image,x-size/2,y-size/2,size,size)
-  ctx.restore()
+  return
+ }
+ // Bake shadows at a fixed resolution, independent of press and hint animations.
+ const side=size*1.6
+ const stamp=bitmap('icon-'+type+size,side,side,3,()=>drawIcon(type,0,0,size,muted,image),
+  type==='sound'?muted:image)
+ const d=side*pulse
+ ctx.drawImage(stamp,x-d/2,y-d/2,d,d)
+}
+function drawIcon(type,x,y,size,muted,image){
+ if(image){
+  const scale=ctx.getTransform().a
+  ctx.shadowColor=type==='magnet'?'#4c0828':'#60250aeb'
+  ctx.shadowBlur=size*.045*scale
+  ctx.shadowOffsetY=size*.028*scale
+  ctx.drawImage(image,x-size/2,y-size/2,size,size)
   return
  }
  if(type==='cube')return jewel(x,y,size)
@@ -223,13 +235,18 @@ function icon(type,x,y,size,muted=false){
 }
 function preview(level,x,y,size){
  const rows=level.rows,u=size/rows.length
- rows.forEach((r,j)=>[...r].forEach((c,i)=>{
+ for(let j=0;j<rows.length;j++)for(let i=0;i<rows[j].length;i++){
+  const c=rows[j][i]
   if(c!=='.')box(x+u*i,y+u*j,u+.2,u+.2,.5,paint[c])
- }))
+ }
 }
 export class UI{
  constructor(renderer,strings){
   this.r=renderer;this.l=strings
+  this.hits=[]
+  this.links=new Map()
+  this.titleWords=strings.title.split(' ')
+  this.waveWords=[strings.endless,strings.stream.split(' ').at(-1)]
  }
  pressFx(b,t){
   this.pressed={...b,t}
@@ -259,7 +276,7 @@ export class UI{
   this.add('close',bx,y-h/2,skip,h,'guide')
  }
  draw(e,t,dt,progress){
-  this.hits=[]
+  this.hits.length=0
   this.r.begin(dt,e.level,t)
   const {w,h}=this.r,L=this.l,id=e.level.id
   const landscape=w/h>=1.26
@@ -299,16 +316,18 @@ export class UI{
     else local(left+51,ty+6,1,()=>{
      cube(-16,14,40,paint.Y);cube(19,14,40,paint.R);cube(3,-17,40,paint.G)
     },-.16)
-    const [first,last]=wave?[L.endless,L.stream.split(' ').at(-1)]:L.title.split(' ')
-    local(left+109,ty,1,()=>{
+    const [first,last]=wave?this.waveWords:this.titleWords
+    const logoText=bitmap('logoText',246,112,this.r.dpr*s,()=>{
+     ctx.translate(-110,0)
      ctx.shadowColor='#9b4e14';ctx.shadowOffsetY=3*this.r.dpr*s;ctx.shadowBlur=this.r.dpr*s
      label(first,0,-19,40,gradient(-37,32,'#fff797','#ffa126'),7,'left',ink,212)
      label(last,29,21,39,gradient(4,32,'#fff','#58c5ff'),7,'left',ink,170)
-    })
+    },first+last+document.fonts.status)
+    ctx.drawImage(logoText,left+96,ty-56,246,112)
    }
    const a=wide?54:40,step=wide?67:Math.max(49,44/s)
    const headerKey=landscape?key:portraitKey
-   const buttons=wide?['map','reset','sound']:['map','sound','reset']
+   const buttons=wide?wideButtons:headerButtons
    buttons.forEach((name,i)=>{
     const x=wide?right+sw-27-(2-i)*step:i===0?step*.55:W-step*(2.55-i)
     press(x,ty,this.squeeze(name,t),()=>{
@@ -333,12 +352,14 @@ export class UI{
    if(wide)ribbon(c-(hard?48:0),by,wave?290:hard?157:194,37,caption)
    else label(caption,c-(hard?30:0),by,18,gradient(by-9,19,'#fff8bd','#ffbb40'),3.6,'center',ink,room-(hard?64:0))
    const title=wave?L.motifs[e.level.kind]:L.names[id],titleY=ty+(wide?34:11)
-   local(c,titleY,1,()=>{
+   const tw=room+28,titleHeight=wide?96:62
+   const heading=bitmap('heading',tw,titleHeight,this.r.dpr*s,()=>{
     ctx.shadowColor='#8c451b';ctx.shadowOffsetY=(wide?3:2)*this.r.dpr*s;ctx.shadowBlur=1.4*this.r.dpr*s
     label(title,0,0,wide?54:29,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?8:4.5,'center',ink,room)
     const l=ctx.measureText(title).width/2
     if(l+14<room/2)for(const d of [-1,1])spark(d*(l+12),-d*9,wide?10:6,'#fffbc1')
-   })
+   },title+document.fonts.status)
+   ctx.drawImage(heading,c-tw/2,titleY-titleHeight/2,tw,titleHeight)
    if(hard){
     const x=c+(wide?103:compact?63:46),bw=wide?84:54,bh=wide?23:17
     box(x-bw/2,by-bh/2,bw,bh,bh/2,gradient(by-bh/2,bh,'#ff8480','#f12655'),'#fff3cd',1.6)
@@ -407,7 +428,12 @@ export class UI{
    })
    // A launch cooldown alone should not change the appearance of the next gun.
    const full=e.occupancy>=e.limit
-   const open=e.s.park.length?exposed(e.s):null
+   // Only a removed cell can expose a new colour. Cracking armour leaves it in place.
+   if(this.board!==e.s || this.removed!==e.s.removed){
+    this.board=e.s;this.removed=e.s.removed;this.open=null
+   }
+   if(e.s.park.length || guide && this.lesson===1 && e.hint==null)this.open??=exposed(e.s)
+   const open=this.open
    for(let i=0;i<=slots;i++){
     if(useParking && i<slots)continue
     const x=px+gutter+f*(i+.5),y=sy+(wide?69:compact?41:ph*.45)
@@ -425,9 +451,9 @@ export class UI{
     const quiet=!landscape && !parked
     box(x-width/2,y-a/2,width,a,9,gradient(y-a/2,a,'#679acc','#aacce5','#b4d7f0'),quiet?'#effbff99':'#effbff',quiet?1:2)
     if(!parked){
-     ctx.setLineDash([4,3])
+     ctx.setLineDash(dash)
      box(x-width/2+4,y-a/2+4,width-8,a-8,6,null,quiet?'#5781a694':'#5781a6',1.2)
-     ctx.setLineDash([])
+     ctx.setLineDash(solid)
     }
     if(warning)box(x-width/2,y-a/2,width,a,9,'rgba(250,35,55,'+(.60+.25*Math.sin(t*7))+')','#ff4057',2)
     if(parked){
@@ -440,20 +466,21 @@ export class UI{
    const qy=wide?top+190:compact?sy+ph+24:sy+ph+parkGap
    const qh=wide?333:compact?H-qy-footer:queueBottom-qy
    const lanes=e.s.lanes,inset=wide?10:4,fw=(sw-2*inset)/lanes.length
-   wood(px,qy,sw,qh)
+   const frame=bitmap('queue',sw+6,qh+20,this.r.dpr*s,()=>wood(-sw/2,-qh/2,sw,qh))
+   ctx.drawImage(frame,px-3,qy-10,sw+6,qh+20)
    if(landscape)plaque(mid,qy+3,wide?168:118,wide?38:24,L.queue)
    const start=qy+(wide?36:compact?19:6),end=qy+qh-6
    const rows=wide?3:Math.max(2,Math.min(3,Math.floor((end-start)/tap)))
    const extra=lanes.some(q=>q.length>rows)?pill:0
    const visible=wide?rows:Math.max(2,Math.min(rows,Math.floor((end-start-extra)/tap)))
    const row=(end-start-extra)/visible
-   const links=new Map()
+   const links=this.links
+   links.clear()
    let aim
    if(guide && this.lesson===1){
     aim=e.hint
     if(aim==null){
-     const targets=open || exposed(e.s)
-     aim=lanes.find(q=>q[0] && targets.has(q[0].c))?.[0].uid
+     aim=lanes.find(q=>q[0] && open.has(q[0].c))?.[0].uid
     }
    }
    lanes.forEach((q,i)=>{
@@ -502,25 +529,27 @@ export class UI{
      this.add('scroll',x-hit/2,y-pill/2,hit,pill,{i,pages:q.length-visible+1})
     }
    })
-   this.r.links(links)
+   if(links.size)this.r.links(links)
    const panelY=wide?top+271:155
    if(landscape){
     wood(left,panelY,sw,wide?252:H-panelY-10)
     plaque(left+sw/2,panelY+3,wide?168:124,wide?38:24,L.powers)
    }
-   const names=['hint','extra','shuffle','magnet']
-   names.forEach((name,i)=>{
+   boosters.forEach((name,i)=>{
     const bh=wide?86:compact?Math.min(77,(H-panelY-58)/2):footer-25
     const bw=wide?100:compact?Math.min((sw-30)/2,bh*1.35):Math.min(sw/4-12,bh*1.25)
     const x=landscape?left+sw/2+(i%2-.5)*(bw+(wide?20:10))-bw/2:px+(i+.5)*sw/4-bw/2
     const y=landscape?panelY+(wide?39:23)+Math.floor(i/2)*(bh+(wide?17:12)):boosterTop
     const enabled=!(i===1 && e.s.capacity>slots || i>=2 && !lanes.some(q=>q.length))
-    const color=[amber,green,blue,coral][i]
+    const color=boosterColors[i]
     ctx.globalAlpha=enabled?1:.55
     press(x+bw/2,y+bh/2,this.squeeze(name,t),()=>{
-     key(x,y,bw,bh,color,wide?19:13)
+     const back=bitmap('key-'+name,bw+6,bh+20,this.r.dpr*s,()=>{
+      key(-bw/2,-bh/2,bw,bh,color,wide?19:13)
+     })
+     ctx.drawImage(back,x-3,y-10,bw+6,bh+20)
      const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
-     icon(name,x+bw/2,y+bh*.38,pulse*bh*(i===0?.74:.64))
+     icon(name,x+bw/2,y+bh*.38,bh*(i===0?.74:.64),false,pulse)
      const badgeX=x+bw-5,badgeY=y+5
      if(progress.charges[name]){
       const r=wide?13:9
@@ -561,7 +590,7 @@ export class UI{
   const hint=g.uid===e.hint || g.linkId && pair(e.s,g)?.some(p=>p.uid===e.hint) || e.magnet
   if(!locked && !muted && (hint || enabled)){
    const r=a*(hint?1.06+.05*Math.sin(t*6):.82)
-   oval(x,y,r,r,glow(x,y,r,hint?'#fff67a':'#ffc353ae','#ffbe1300'))
+   local(x,y,r,()=>oval(0,0,1,1,glow(0,0,1,hint?'#fff67a':'#ffc353ae','#ffbe1300')))
    if(hint){
     oval(x,y,a*.59,a*.59,glow(x,y,a*.6,'#ffd322','#ffde57bc'),'#fff5b1',1.8)
     for(const d of [-1,1])spark(x+a*d*.5,y-a*.43,5+2*Math.sin(t*5+d),'#fffbc8')
@@ -591,7 +620,7 @@ export class UI{
  }
  showPage(i){this.mapY=i*chapterHeight}
  overlay(e,W,H,wide,progress){
-  this.hits=[]
+  this.hits.length=0
   const L=this.l,x=W/2,y=H/2
   const winFx=this.r.fx.find(f=>f.type==='win')
   const alpha=this.modal==='win' && winFx?Math.min(1,winFx.age/.32):1

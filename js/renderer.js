@@ -7,10 +7,24 @@ export function box(x,y,w,h,r,fill,line,width=1){
  if(fill){ctx.fillStyle=fill;ctx.fill()}
  if(line){ctx.lineWidth=width;ctx.strokeStyle=line;ctx.stroke()}
 }
-export function gradient(y,h,...colors){
- const g=ctx.createLinearGradient(0,y,0,y+h)
- colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c))
+// Gradients use local coordinates. Bound the cache even when scrolling the map.
+const gradients=new Map()
+function remember(key,g){
+ if(gradients.size>=512)gradients.clear()
+ gradients.set(key,g)
  return g
+}
+export function gradient(y,h,a,b,c,d,e){
+ const key=y+':'+h+':'+a+b+(c||'')+(d||'')+(e||'')
+ const cached=gradients.get(key)
+ if(cached)return cached
+ const g=ctx.createLinearGradient(0,y,0,y+h)
+ const n=e?4:d?3:c?2:1
+ g.addColorStop(0,a);g.addColorStop(1/n,b)
+ if(c)g.addColorStop(2/n,c)
+ if(d)g.addColorStop(3/n,d)
+ if(e)g.addColorStop(1,e)
+ return remember(key,g)
 }
 export function poly(points,fill,line,w=1){
  ctx.beginPath()
@@ -99,9 +113,12 @@ export function oval(x,y,rx,ry,fill,line,width=1){
  if(line){ctx.lineWidth=width;ctx.strokeStyle=line;ctx.stroke()}
 }
 export function glow(x,y,r,center,edge){
+ const key='r'+x+':'+y+':'+r+':'+center+edge
+ const cached=gradients.get(key)
+ if(cached)return cached
  const g=ctx.createRadialGradient(x,y,0,x,y,r)
  g.addColorStop(0,center);g.addColorStop(1,edge)
- return g
+ return remember(key,g)
 }
 export function gun(x,y,size,g,angle,{muted,locked}={}){
  const top=angle!==undefined
@@ -193,7 +210,7 @@ const skies=[
  ['#0d0a37','#302279','#803eba','#42217b','#2d1c66']
 ]
 export function spark(x,y,r,c){
- local(x,y,r,()=>poly([0,-1,.26,-.26,.83,0,.26,.26,0,1,-.26,.26,-.83,0,-.26,-.26],c))
+ local(x,y,r,()=>poly(sparkPoints,c))
 }
 function cloud(x,y,s,alpha){
  local(x,y,s,()=>{
@@ -281,6 +298,52 @@ function sky(w,h,k,wave){
   }
  }
 }
+// Each named piece owns at most one bitmap. Animate its transform on screen.
+const art=new Map()
+export function bitmap(name,w,h,scale,draw,version){
+ const cached=art.get(name)
+ const width=Math.ceil(w*scale),height=Math.ceil(h*scale)
+ const c=cached?.canvas??document.createElement('canvas')
+ if(cached && c.width===width && c.height===height && cached.version===version)return c
+ c.width=width;c.height=height
+ const screen=ctx
+ try{
+  ctx=c.getContext('2d')
+  ctx.setTransform(width/w,0,0,height/h,width/2,height/2)
+  ctx.lineJoin=ctx.lineCap='round'
+  draw()
+ }finally{ctx=screen}
+ art.set(name,{canvas:c,version})
+ return c
+}
+function boardFrame(){
+ ctx.translate(-500,-500)
+ box(-2,-2,1004,1002,79,'#865124')
+ box(0,14,1000,995,78,'#5e2a1238')
+ box(0,7,1000,993,77,gradient(0,995,'#ffec9e','#eea647','#bc611f'),'#854521',5)
+ box(1,0,998,989,76,gradient(0,989,'#fff2af','#fed679','#efad48','#ffe48a','#f7b347'),'#fff1ab',3)
+ box(17,17,966,957,60,gradient(17,957,'#243249','#4c5c79','#39445d'),'#6a3d24',5)
+}
+function beltPlate(){
+ box(-34,-40,68,80,4,gradient(-41,82,'#1c2639','#465570','#536681','#42506a','#222d46'),'#202c43',2)
+ poly([-31,-36,30,-36,32,33],null,'#99a1ad7a',2)
+}
+function beltArrow(){
+ poly([-19,-26,2,-26,21,0,2,26,-19,26,-1,0],gradient(-30,55,'#fff2ad','#fddf8e','#ffbd4f'),'#53331f',2.4)
+ poly([-16,-24,1,-24,18,-1],null,'#fff2b0',3)
+}
+function beltSegment(){
+ beltPlate()
+ beltArrow()
+}
+// Rotate one shared set of vertices per frame while keeping the lighting fixed.
+const gear=[],teeth=new Float64Array(80)
+for(let j=0;j<10;j++)for(const [f,r] of [[0,37],[.14,46],[.44,46],[.58,37]]){
+ const theta=(j+f)*Math.PI/5
+ gear.push(r*Math.cos(theta),r*Math.sin(theta))
+}
+const sparkPoints=[0,-1,.26,-.26,.83,0,.26,.26,0,1,-.26,.26,-.83,0,-.26,-.26]
+const confetti=[paint.Y,paint.B,paint.W,paint.P]
 export class Renderer{
  constructor(canvas){
   this.canvas=canvas
@@ -288,7 +351,7 @@ export class Renderer{
   this.fx=[]
  }
  resize(){
-  const c=this.canvas,d=Math.min(devicePixelRatio,3)
+  const c=this.canvas,d=Math.min(devicePixelRatio,2)
   const {width:w,height:h}=c.getBoundingClientRect()
   if(!w || !h || (w===this.w && h===this.h && d===this.dpr))return
   this.w=w;this.h=h;this.dpr=d
@@ -296,17 +359,20 @@ export class Renderer{
   ctx.setTransform(c.width/w,0,0,c.height/h,0,0)
   ctx.lineJoin=ctx.lineCap='round'
   this.bg=null
+  art.clear();gradients.clear()
  }
  scenery(level,t){
   const k=level.wave?7:level.chapter,wave=level.wave||0
   if(!this.bg || k!==this.theme || wave!==this.wave){
    this.theme=k;this.wave=wave
    const {width,height}=this.canvas,screen=ctx
-   const c=this.bg=typeof OffscreenCanvas==='function'?new OffscreenCanvas(width,height):
+   const c=this.bg??=typeof OffscreenCanvas==='function'?new OffscreenCanvas(width,height):
     Object.assign(document.createElement('canvas'),{width,height})
    ctx=c.getContext('2d',{alpha:false})
+   ctx.save()
    ctx.setTransform(screen.getTransform())
    sky(this.w,this.h,k,wave)
+   ctx.restore()
    ctx=screen
   }
   ctx.drawImage(this.bg,0,0,this.w,this.h)
@@ -317,7 +383,12 @@ export class Renderer{
  }
  begin(dt,level,t){
   this.scenery(level,t)
-  this.fx=this.fx.filter(f=>(f.age+=dt)<(f.type==='win'?1.65:.46))
+  let alive=0
+  for(const f of this.fx){
+   f.age+=dt
+   if(f.age<(f.type==='win'?1.65:.46))this.fx[alive++]=f
+  }
+  this.fx.length=alive
  }
  effect(type,data){
   if(['win','launch','miss','blocked','pop','crack','burst'].includes(type))this.fx.push({type,...data,age:0,first:true})
@@ -329,11 +400,15 @@ export class Renderer{
  slotFlash(i,uid,x,y,a){
   const f=this.fx.findLast(v=>v.type==='miss' && v.slot===i && v.uid===uid)
   if(!f)return
+  const scale=ctx.getTransform().a,side=a+36/scale
+  const flash=bitmap('miss',side,side,scale,()=>{
+   ctx.shadowColor='#ff4929';ctx.shadowBlur=10
+   box(-a/2,-a/2,a,a,10,'#ff541972','#ff6323',5)
+   box(-a/2+2,-a/2+2,a-4,a-4,9,null,'#ffe774',2)
+  })
   ctx.save()
   ctx.globalAlpha=1-f.age/.46
-  ctx.shadowColor='#ff4929';ctx.shadowBlur=10
-  box(x-a/2,y-a/2,a,a,10,'#ff541972','#ff6323',5)
-  box(x-a/2+2,y-a/2+2,a-4,a-4,9,null,'#ffe774',2)
+  ctx.drawImage(flash,x-side/2,y-side/2,side,side)
   ctx.restore()
  }
  linkPulse(id){
@@ -375,22 +450,31 @@ export class Renderer{
    ctx.restore()
   }
  }
- tiles(cells,n){
+ tiles(cells,n,transform){
   // The board's 1000 local units include both the UI scale and the canvas DPR.
-  const pixels=Math.round(1000*ctx.getTransform().a)
+  const pixels=Math.round(1000*transform.a)
   if(!this.plate || this.plate.width!==pixels || this.gridSize!==n){
-   this.plate=document.createElement('canvas')
+   this.plate??=document.createElement('canvas')
    this.plate.width=this.plate.height=pixels
    this.gridSize=n
-   this.lastCells=[]
+   this.lastCells=new Array(cells.length)
+   this.plateCtx=this.plate.getContext('2d')
+   this.plateCtx.setTransform(pixels/1000,0,0,pixels/1000,0,0)
+   this.plateCtx.lineJoin=this.plateCtx.lineCap='round'
+   const screen=ctx
+   ctx=this.plateCtx
+   box(96,96,808,800,41,gradient(96,800,'#fff5b4','#f9c25e','#ffc962'),'#292d3c',5)
+   box(102,102,796,786,36,null,'#ffe593',4)
+   box(113,113,774,762,28,gradient(113,762,'#b16b35','#ffdfa0','#ffe9b7'),'#9d5328',5)
+   box(119,120,762,753,23,gradient(120,754,'#de9d60','#ffe2ab','#ffdfa6'))
+   ctx=screen
   }
   // Cells are immutable. Repaint only sockets whose contents changed.
   const screen=ctx,unit=744/n
-  ctx=this.plate.getContext('2d')
-  ctx.setTransform(pixels/1000,0,0,pixels/1000,0,0)
-  ctx.lineJoin=ctx.lineCap='round'
-  cells.forEach((b,i)=>{
-   if(this.lastCells[i]===b)return
+  ctx=this.plateCtx
+  for(let i=0;i<cells.length;i++){
+   const b=cells[i]
+   if(this.lastCells[i]===b)continue
    this.lastCells[i]=b
    const x=128+(i%n+.5)*unit,y=128+(Math.floor(i/n)+.5)*unit
    local(x,y,unit/100,()=>{
@@ -399,10 +483,9 @@ export class Renderer{
     box(-46,-46,92,91,14,gradient(-46,91,'#e9bd8c','#f2c781','#f4c985'))
     if(b)cube(0,0,99,paint[b.c],b.armor?b.hp:0)
    })
-  })
+  }
   ctx=screen
   // Blit at native resolution, including on fractional landscape scales.
-  const transform=ctx.getTransform()
   ctx.setTransform(1,0,0,1,Math.round(transform.e),Math.round(transform.f))
   ctx.drawImage(this.plate,0,0)
   ctx.setTransform(transform)
@@ -421,7 +504,7 @@ export class Renderer{
     for(let i=0;i<20;i++){
      const a=i*2.4,r=(1-(1-age)**3)*(42+11*(i%6))
      local(Math.cos(a)*r,Math.sin(a)*r+85*age*age,1,()=>{
-      box(-3,-2,6+i%4,4,1,[paint.Y,paint.B,paint.W,paint.P][(i+k)%4])
+      box(-3,-2,6+i%4,4,1,confetti[(i+k)%4])
      },a+age*3)
     }
    })
@@ -438,52 +521,48 @@ export class Renderer{
    // Turn between the last ray on one side and the first ray on the next.
    const corner=k<1 && p>=1?(k-1)/2:k>n?(k-n)/2:0
    const angle=-(side+corner)*Math.PI/2
-   const [x,y]=[[z,937],[937,1000-z],[1000-z,63],[63,z]][side]
+   const x=side===0?z:side===1?937:side===2?1000-z:63
+   const y=side===0?937:side===1?1000-z:side===2?63:z
    return [x,y,angle]
   }
   const shock=this.fx.find(f=>f.type==='crack' && f.age<.12)
   const kick=shock?Math.sin(95*shock.age)*(.12-shock.age)*size*.05:0
   local(x+kick,y-kick*.7,size/1000,()=>{
-   box(-2,-2,1004,1002,79,'#865124')
-   box(0,14,1000,995,78,'#5e2a1238')
-   box(0,7,1000,993,77,gradient(0,995,'#ffec9e','#eea647','#bc611f'),'#854521',5)
-   box(1,0,998,989,76,gradient(0,989,'#fff2af','#fed679','#efad48','#ffe48a','#f7b347'),'#fff1ab',3)
-   box(17,17,966,957,60,gradient(17,957,'#243249','#4c5c79','#39445d'),'#6a3d24',5)
+   const transform=ctx.getTransform(),scale=transform.a
+   const frame=bitmap('board',1012,1024,scale,boardFrame)
+   ctx.drawImage(frame,-6,-12,1012,1024)
+   const segment=bitmap('belt',74,86,scale,beltSegment)
+   const plate=bitmap('plate',74,86,scale,beltPlate)
+   const arrow=bitmap('arrow',74,86,scale,beltArrow)
    for(let k=0;k<4;k++)local(500,500,1,()=>{
-    const belt=gradient(397,82,'#1c2639','#465570','#536681','#42506a','#222d46')
-    const gold=gradient(408,55,'#fff2ad','#fddf8e','#ffbd4f')
     for(let i=0;i<13;i++){
      const a=-410+(i+(t*.72)%1)*68
-     if(Math.abs(a)>387)continue
-     box(a-34,398,68,80,4,belt,'#202c43',2)
-     poly([a-31,402,a+30,402,a+32,471],null,'#99a1ad7a',2)
-     ctx.globalAlpha=Math.min(1,(387-Math.abs(a))/12)
-     poly([a-19,412,a+2,412,a+21,438,a+2,464,a-19,464,a-1,438],
-      gold,'#53331f',2.4)
-     poly([a-16,414,a+1,414,a+18,437],null,'#fff2b0',3)
-     ctx.globalAlpha=1
+     const edge=387-Math.abs(a)
+     if(edge<0)continue
+     ctx.drawImage(edge>=12?segment:plate,a-37,395,74,86)
+     if(edge<12){
+      ctx.globalAlpha=edge/12
+      ctx.drawImage(arrow,a-37,395,74,86)
+      ctx.globalAlpha=1
+     }
     }
    },-k*Math.PI/2)
+   const cos=Math.cos(t*1.1),sin=Math.sin(t*1.1)
+   for(let i=0;i<gear.length;i+=2){
+    teeth[i]=gear[i]*cos-gear[i+1]*sin
+    teeth[i+1]=gear[i]*sin+gear[i+1]*cos
+   }
    // Both adjacent runs must be behind the corner gear.
    for(let k=0;k<4;k++)local(500,500,1,()=>{
     local(-436,435,1,()=>{
      oval(0,3,48,48,'#18273c')
-     const teeth=[]
-     for(let j=0;j<10;j++)for(const [f,r] of [[0,37],[.14,46],[.44,46],[.58,37]]){
-      const theta=(j+f)*Math.PI/5+t*1.1
-      teeth.push(r*Math.cos(theta),r*Math.sin(theta))
-     }
      poly(teeth,gradient(-45,90,'#ecfaff','#a0bcd5','#6482a5','#afcce8'),'#1a283c',3)
      oval(0,0,32,32,glow(-10,-16,48,'#eefaff','#7191b6'))
      oval(0,0,23,23,glow(-8,-10,32,'#fff7b4','#e7891e'),'#533627',3)
      oval(-7,-10,7,4,'#fffbc481')
     })
    },-k*Math.PI/2)
-   box(96,96,808,800,41,gradient(96,800,'#fff5b4','#f9c25e','#ffc962'),'#292d3c',5)
-   box(102,102,796,786,36,null,'#ffe593',4)
-   box(113,113,774,762,28,gradient(113,762,'#b16b35','#ffdfa0','#ffe9b7'),'#9d5328',5)
-   box(119,120,762,753,23,gradient(120,754,'#de9d60','#ffe2ab','#ffdfa6'))
-   this.tiles(cells,n)
+   this.tiles(cells,n,transform)
    for(const g of e.active){
     if(g.pos<0)continue
     const [a,b,r]=position(g.pos)
@@ -509,16 +588,17 @@ export class Renderer{
     })
    }
    for(const f of this.fx){
-    if(!['pop','crack','burst'].includes(f.type))continue
+    if(f.type!=='pop' && f.type!=='crack' && f.type!=='burst')continue
     const [a,b,angle]=position(f.j??f.pos)
     const [u,v]=f.i==null?[a,b]:center(f.i),z=f.age/.46
     const mx=a+Math.sin(angle)*69,my=b-Math.cos(angle)*69
     ctx.save()
     if(f.i!=null && (f.first || f.age<.11)){
      ctx.globalAlpha=f.first?1:1-f.age/.11
-     poly([mx,my,u,v],null,paint[f.c]+'55',27)
-     poly([mx,my,u,v],null,paint[f.c],14)
-     poly([mx,my,u,v],null,'#fff',4)
+     const beam=[mx,my,u,v]
+     poly(beam,null,paint[f.c]+'55',27)
+     poly(beam,null,paint[f.c],14)
+     poly(beam,null,'#fff',4)
      local(mx,my,1,()=>{
       spark(0,0,46,'#ffcc42b5')
       poly([0,-27,6,-6,19,0,5,4,0,14,-5,4,-19,0,-6,-6],'#fff4c4')

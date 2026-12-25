@@ -118,7 +118,7 @@ function resize(){
  if(renderer.w)draw()
 }
 function frame(now){
- const dt=Math.max(0,Math.min(.05,(now-last)/1000))
+ const dt=last===null?0:Math.max(0,Math.min(.05,(now-last)/1000))
  last=now
  if(!blurred && !document.hidden && !busy){
   t+=dt
@@ -233,7 +233,12 @@ canvas.addEventListener('pointerup',e=>{
 })
 window.addEventListener('blur',()=>{blurred=true;sync()})
 window.addEventListener('focus',()=>{blurred=false;sync()})
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)blurred=false;sync()})
+document.addEventListener('visibilitychange',()=>{
+ // The first rAF after a background pause has no elapsed game time.
+ last=null
+ if(!document.hidden)blurred=false
+ sync()
+})
 window.addEventListener('resize',resize)
 window.addEventListener('orientationchange',resize)
 window.visualViewport?.addEventListener('resize',resize)
