@@ -1,4 +1,5 @@
 import {palette} from './config.js'
+import {sprites} from './assets.js'
 export let ctx
 export const ink='#602f1c'
 export function box(x,y,w,h,r,fill,line,width=1){
@@ -102,7 +103,38 @@ export function glow(x,y,r,center,edge){
  g.addColorStop(0,center);g.addColorStop(1,edge)
  return g
 }
-export function gun(x,y,size,g,angle=0,carriage=angle){
+export function gun(x,y,size,g,angle){
+ const top=angle!==undefined
+ const image=sprites.get(top?'cannontop_'+g.c:'cannon34_'+(g.hidden?'hidden':g.c))
+ if(!image){
+  if(top)drawGun(x,y,size,g,angle)
+  else drawGun(x+.06*size,y+.035*size,size,g,-1.02,0)
+  return
+ }
+ const white=!g.hidden && g.c==='W'
+ const kick=top?g.recoil||0:0
+ local(x,y,size/100,()=>{
+  // The barrel points up in the top view. Rotate only the image, then
+  // project the centre of its breech into screen-aligned coordinates.
+  const d=top?144:136
+  let tx=d*.04,ty=-d*.135
+  if(top){
+   const back=kick*7,stretch=1-kick*.09
+   local(0,0,1,()=>{
+    ctx.translate(0,back)
+    ctx.scale(1+kick*.035,stretch)
+    ctx.drawImage(image,-d/2,-d/2,d,d)
+   },angle)
+   const offset=back+d*.17*stretch
+   tx=-Math.sin(angle)*offset
+   ty=Math.cos(angle)*offset
+  }else ctx.drawImage(image,-d/2,-d/2,d,d)
+  const double=!g.hidden && g.ammo>=10
+  const font=top?(double?42:52):(double?39:46)
+  label(g.hidden?'?':g.ammo,tx,ty,font,white?'#301c14':'#fff',white?6:8,'center',white?'#fff':'#301717')
+ })
+}
+function drawGun(x,y,size,g,angle,carriage=angle){
  const c=g.hidden?'#8aa5bf':paint[g.c],kick=g.recoil||0
  const white=!g.hidden && g.c==='W'
  const rim=white?'#313752':'#461f18',dark=white?'#8590ab':shade(c,-.54)

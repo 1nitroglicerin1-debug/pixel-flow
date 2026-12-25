@@ -1,4 +1,5 @@
 import {flags} from './config.js'
+import {preloadAssets} from './assets.js'
 import {PlatformAdapter as platform} from './platform.js'
 import {localize} from './i18n.js'
 import {levels} from './levels.js'
@@ -11,8 +12,11 @@ import {UI} from './ui.js'
 const canvas=document.querySelector('#game')
 const renderer=new Renderer(canvas),audio=new Effects()
 const fontReady=document.fonts.load('900 20px Nunito','Яблоко Pixel').then(()=>document.fonts.ready).catch(()=>{})
-await platform.init()
-await Promise.race([fontReady,new Promise(resolve=>setTimeout(resolve,600))])
+await Promise.all([
+ platform.init(),
+ preloadAssets(),
+ Promise.race([fontReady,new Promise(resolve=>setTimeout(resolve,2500))])
+])
 const strings=localize(platform.getLang())
 const ui=new UI(renderer,strings)
 const progress={level:0,endlessBestWave:0,endlessCurrentRun:null,sound:true,completed:[],...platform.loadProgress()}

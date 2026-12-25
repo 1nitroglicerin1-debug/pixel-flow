@@ -1,3 +1,4 @@
+import {sprites} from './assets.js'
 import {ctx,box,poly,gradient,local,label,cube,gun,ink,lock,video,oval,glow,spark,paint} from './renderer.js'
 import {endlessOpen} from './endless.js'
 import {pair,exposed} from './solver.js'
@@ -102,6 +103,20 @@ function press(x,y,amount,fn){
  })
 }
 function icon(type,x,y,size,muted=false){
+ const image=sprites.get('icon_'+type)
+ if(image){
+  ctx.save()
+  if(type!=='cube' && type!=='belt'){
+   const scale=ctx.getTransform().a
+   ctx.shadowColor=type==='magnet'?'#4c0828':'#60250aeb'
+   ctx.shadowBlur=size*.045*scale
+   ctx.shadowOffsetY=size*.028*scale
+  }
+  ctx.drawImage(image,x-size/2,y-size/2,size,size)
+  ctx.restore()
+  return
+ }
+ if(type==='cube')return jewel(x,y,size)
  local(x,y,size/40,()=>{
   const stroke=(pts,w=4,c='white')=>poly(pts,null,c,w)
   ctx.shadowColor='#49201099';ctx.shadowOffsetY=1.6*ctx.getTransform().a
@@ -307,8 +322,7 @@ export class UI{
      box(x,y,cw,ch,14,gold(y,ch),bronze,1.4)
      box(x+3,y+3,cw-6,ch-6,11,gradient(y,ch,'#fff0c4','#fffae1','#ffe4a8'),'#d08731',1.1)
     }
-    if(i)icon('belt',ix,cy,wide?56:38)
-    else jewel(ix,cy,wide?46:33)
+    icon(i?'belt':'cube',ix,cy,wide?60:35)
     const dx=x+(wide?72:compact?43:39),badge=wide?52:compact?50:39
     const bx=x+cw-badge-(wide?12:3),bh=wide?34:ch-6
     label((i?L.belt:L.cubes)+':',dx,cy-(wide?12:i?4:0),wide?18:compact?15:13,ink,0,'left',ink,bx-dx-3)
@@ -362,7 +376,7 @@ export class UI{
     if(e.s.park[i]){
      const live=exposed(e.s).has(e.s.park[i].c)
      ctx.globalAlpha=live ? 1 : .5
-     this.turret(e,e.s.park[i],x,y,a*.81,t,f,tap,live,this.r.slotOffset(i,e.s.park[i].uid))
+     this.turret(e,e.s.park[i],x,y,a*(landscape?.81:.91),t,f,tap,live,this.r.slotOffset(i,e.s.park[i].uid))
      ctx.globalAlpha=1
      this.r.slotFlash(i,e.s.park[i].uid,x,y,a)
     }
@@ -440,7 +454,7 @@ export class UI{
     press(x+bw/2,y+bh/2,this.squeeze(name,t),()=>{
      key(x,y,bw,bh,color,wide?19:13)
      const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
-     icon(name,x+bw/2,y+bh*.39,pulse*bh*.51)
+     icon(name,x+bw/2,y+bh*.38,pulse*bh*(i===0?.74:.64))
      const badgeX=x+bw-5,badgeY=y+5
      if(progress.charges[name]){
       const r=wide?13:9
@@ -486,7 +500,7 @@ export class UI{
    }
   }
   if(enabled && e.ready && g.uid===this.hover){y-=1;a*=1.04}
-  press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x+.06*a,y+.035*a,a,locked?{...g,hidden:true}:g,-1.02,0))
+  press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,locked?{...g,hidden:true}:g))
   if(locked){
    oval(x,y,a*.44,a*.44,gradient(y-a*.43,a,'#516991','#2d406b'),'#ffda67',1.7)
    lock(x,y-a*.16,a*.54)
