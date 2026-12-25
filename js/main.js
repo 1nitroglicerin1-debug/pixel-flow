@@ -10,7 +10,9 @@ import {UI} from './ui.js'
 
 const canvas=document.querySelector('#game')
 const renderer=new Renderer(canvas),audio=new Effects()
+const fontReady=document.fonts.load('900 20px Nunito','Яблоко Pixel').then(()=>document.fonts.ready).catch(()=>{})
 await platform.init()
+await Promise.race([fontReady,new Promise(resolve=>setTimeout(resolve,600))])
 const strings=localize(platform.getLang())
 const ui=new UI(renderer,strings)
 const progress={level:0,endlessBestWave:0,endlessCurrentRun:null,sound:true,completed:[],...platform.loadProgress()}
@@ -184,7 +186,7 @@ canvas.addEventListener('pointerdown',e=>{
  if(overList(e)){
   canvas.setPointerCapture(e.pointerId)
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,offset:ui.mapY,b}
- }else if(b)press(b)
+ }else if(b){ui.pressFx(b,t);press(b)}
 })
 for(const type of ['pointercancel','lostpointercapture']){
  canvas.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null})
@@ -206,5 +208,6 @@ if(!levels[progress.level])progress.level=0
 if(progress.mode==='endless' && endlessOpen(progress))startWave()
 else start(progress.level)
 resize()
+fontReady.then(()=>{if(renderer.w)draw()})
 platform.ready()
 requestAnimationFrame(frame)

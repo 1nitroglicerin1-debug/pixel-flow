@@ -3,7 +3,7 @@ export const flags = {
 }
 export const palette = {
  R:'#e74942', P:'#ef9bd8', Y:'#f3c74e', O:'#ef873e',
- G:'#50ce86', B:'#40ade5', W:'#fffaf0', K:'#515ccd'
+ G:'#50ce86', B:'#40ade5', W:'#fffaf0', K:'#515ccd', T:'#b86528'
 }
 export const slots=4, lapTime=3.45, spacing=.17, cooldown=.4
 export const beltLimit=chapter=>chapter<3?3:4
