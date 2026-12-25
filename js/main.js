@@ -81,7 +81,11 @@ function notice(key){
  ui.notice=key;ui.until=t+2
 }
 function draw(dt=0){ui.draw(engine,t,dt,progress)}
-function resize(){renderer.resize();draw()}
+function resize(){
+ drag=null
+ renderer.resize()
+ if(renderer.w)draw()
+}
 function frame(now){
  const dt=Math.max(0,Math.min(.05,(now-last)/1000))
  last=now
@@ -145,8 +149,8 @@ async function press({action,value}){
 }
 for(const type of ['contextmenu','dragstart','selectstart'])document.addEventListener(type,e=>e.preventDefault())
 function point(e){
- const r=canvas.getBoundingClientRect(),css=getComputedStyle(canvas)
- return [e.clientX-r.left-parseFloat(css.paddingLeft),e.clientY-r.top-parseFloat(css.paddingTop)]
+ const r=canvas.getBoundingClientRect()
+ return [(e.clientX-r.left)*renderer.w/r.width,(e.clientY-r.top)*renderer.h/r.height]
 }
 function overList(e){
  if(ui.modal!=='map' || !ui.mapRect)return false
@@ -163,7 +167,7 @@ canvas.addEventListener('wheel',e=>{
 canvas.addEventListener('pointermove',e=>{
  if(drag && drag.id===e.pointerId){
   const dy=drag.y-e.clientY
-  if(Math.abs(dy)>5)drag.moved=true
+  if(Math.abs(dy)>6 || Math.abs(drag.x-e.clientX)>8)drag.moved=true
   if(drag.moved){ui.scrollMap(drag.offset+dy/ui.mapScale);draw()}
  }else{
   const b=ui.hit(...point(e))
@@ -179,10 +183,12 @@ canvas.addEventListener('pointerdown',e=>{
  const b=ui.hit(...point(e))
  if(overList(e)){
   canvas.setPointerCapture(e.pointerId)
-  drag={id:e.pointerId,y:e.clientY,offset:ui.mapY,b}
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,offset:ui.mapY,b}
  }else if(b)press(b)
 })
-canvas.addEventListener('pointercancel',()=>{drag=null})
+for(const type of ['pointercancel','lostpointercapture']){
+ canvas.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null})
+}
 canvas.addEventListener('pointerup',e=>{
  if(drag?.id!==e.pointerId)return
  const {b,moved}=drag
@@ -193,6 +199,9 @@ window.addEventListener('blur',()=>{blurred=true;sync()})
 window.addEventListener('focus',()=>{blurred=false;sync()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)blurred=false;sync()})
 window.addEventListener('resize',resize)
+window.addEventListener('orientationchange',resize)
+window.visualViewport?.addEventListener('resize',resize)
+new ResizeObserver(resize).observe(canvas)
 if(!levels[progress.level])progress.level=0
 if(progress.mode==='endless' && endlessOpen(progress))startWave()
 else start(progress.level)

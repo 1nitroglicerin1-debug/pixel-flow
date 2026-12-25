@@ -136,11 +136,12 @@ export class Renderer{
   this.fx=[]
  }
  resize(){
-  const c=this.canvas,d=devicePixelRatio,style=getComputedStyle(c)
-  this.w=c.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
-  this.h=c.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)
-  c.width=Math.round(this.w*d);c.height=Math.round(this.h*d)
-  ctx.setTransform(d,0,0,d,0,0)
+  const c=this.canvas,d=Math.min(devicePixelRatio,3)
+  const {width:w,height:h}=c.getBoundingClientRect()
+  if(!w || !h || (w===this.w && h===this.h && d===this.dpr))return
+  this.w=w;this.h=h;this.dpr=d
+  c.width=Math.round(w*d);c.height=Math.round(h*d)
+  ctx.setTransform(c.width/w,0,0,c.height/h,0,0)
   ctx.lineJoin=ctx.lineCap='round'
   scenery(this.w,this.h)
   this.bg=document.createElement('canvas')
@@ -206,8 +207,9 @@ export class Renderer{
    ctx.restore()
   }
  }
- tiles(cells,n,size){
-  const pixels=Math.ceil(size*devicePixelRatio)
+ tiles(cells,n){
+  // The board's 1000 local units include both the UI scale and the canvas DPR.
+  const pixels=Math.round(1000*ctx.getTransform().a)
   if(!this.plate || this.plate.width!==pixels || this.gridSize!==n){
    this.plate=document.createElement('canvas')
    this.plate.width=this.plate.height=pixels
@@ -290,7 +292,7 @@ export class Renderer{
    },-k*Math.PI/2)
    box(101,101,798,798,42,gradient(101,798,'#546278','#8e9db1'),ink,6)
    box(112,112,776,776,33,'#2c3546','#101620',5)
-   this.tiles(cells,n,size)
+   this.tiles(cells,n)
    for(const g of e.active){
     if(g.pos<0)continue
     const [a,b,r]=position(g.pos)

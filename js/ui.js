@@ -4,7 +4,7 @@ import {pair,exposed} from './solver.js'
 import {levels} from './levels.js'
 import {palette,slots,flags} from './config.js'
 
-const chapterHeight=232,mapHeight=334
+const chapterHeight=232
 const panel=(x,y,w,h,r=17)=>{
  box(x,y+5,w,h,r,'#06091480')
  box(x,y,w,h,r,gradient(y,h,'#303a4d','#1b2232'),ink,2)
@@ -107,16 +107,25 @@ export class UI{
   this.hits=[]
   this.r.begin(dt)
   const {w,h}=this.r,L=this.l,id=e.level.id
-  const wide=w/h>=1.26
-  const s=this.scale=wide?Math.min(w/1150,h/720):Math.min(w/360,h/640)
+  const landscape=w/h>=1.26
+  const wide=landscape && w>=980 && h>=620
+  const compact=landscape && !wide
+  // On short screens scale the board separately from the touch controls.
+  const s=this.scale=wide?Math.min(w/1150,h/720):compact?
+   Math.min(w/720,h/344,1.3):Math.min(w/360,h/560,Math.max(1,h/730))
   const W=w/s,H=h/s,c=W/2
   local(0,0,s,()=>{
    const base=wide?(H-720)/2:0
    const gap=wide?Math.min(W*.25-275,64):0
-   const left=c-553-gap,right=c+305+gap
-   const size=wide?584:Math.min(W-20,H-336,432)
-   const top=wide?base+104:82+(H-size-336)*.18
-   const mid=wide?right+124:c
+   const tap=Math.max(42,44/s)
+   const pill=wide?34:Math.max(38,40/s)
+   const reserve=82+9+61+77+12+2*tap+pill
+   const size=wide?584:compact?Math.min(H-70,W-436):Math.min(W-20,H-reserve,448)
+   const top=wide?base+104:compact?58+(H-70-size)/2:82+(H-size-reserve)*.15
+   const sw=wide?248:compact?Math.min(264,c-size/2-20):Math.min(W-20,420)
+   const left=compact?c-size/2-11-sw:c-553-gap
+   const right=compact?c+size/2+11:c+305+gap
+   const mid=landscape?right+sw/2:c
    const btm=top+size
    const ty=wide?base+43:26
    const wave=e.level.wave
@@ -128,24 +137,26 @@ export class UI{
     label(wave?L.stream:L.title,left+66,ty,wave?22:26,'#eef3ff',0,'left')
    }
    for(const [i,name] of ['map','reset','sound'].entries()){
-    const x=wide?right+222-(2-i)*64:i===0?25:W-25-(2-i)*48
+    const x=wide?right+222-(2-i)*64:i===0?26:W-26-(2-i)*50
     const a=wide?50:38
     key(x-a/2,ty-a/2,a,a,undefined,undefined,12)
     icon(name,x,ty,a*.69,!progress.sound)
-    this.add(name,x-a/2-3,ty-a/2-3,a+6,a+7)
+    if(wide)this.add(name,x-a/2-3,ty-a/2-3,a+6,a+7)
+    else this.add(name,x-24.75,ty-25,49.5,50)
    }
    const unlocked=endlessOpen(progress)
    const mode=wave?'campaign':unlocked?'endless':'endlessLocked'
-   const mx=wide?right-90:54,mw=wide?146:38,mh=wide?50:38
+   const mx=wide?right-90:57,mw=wide?146:38,mh=wide?50:38
    key(mx,ty-mh/2,mw,mh,unlocked?'#5965bf':'#475369',unlocked?'#35468b':'#2d374a',12)
    icon('endless',mx+(wide?24:19),ty,wide?35:30)
    if(wide)label(wave?L.campaign:L.endless,mx+90,ty,14,'#fff',0,'center',ink,102)
    if(!unlocked)lock(mx+mw-5,ty+mh/2-5,18)
-   this.add(mode,mx-3,ty-mh/2-3,mw+6,mh+7)
+   if(wide)this.add(mode,mx-3,ty-mh/2-3,mw+6,mh+7)
+   else this.add(mode,mx-5.75,ty-25,49.5,50)
    const tx=c
    const caption=wave?L.wave(wave)+'   ·   '+L.best(progress.endlessBestWave):L.level+' '+(id+1)
-   label(caption,tx-(!wide && id%5===4?36:0),ty-(wide?16:10),wide?17:13,'#b3c5df',0,'center',ink,wide?340:W-(id%5===4?274:200))
-   label(wave?L.motifs[e.level.kind]:L.names[id],tx,ty+(wide?12:9),wide?31:21,'#f5f8ff',0,'center',ink,wide?350:W-200)
+   label(caption,tx-(!wide && id%5===4?36:0),ty-(wide?16:10),wide?17:13,'#b3c5df',0,'center',ink,wide?340:W-(id%5===4?284:212))
+   label(wave?L.motifs[e.level.kind]:L.names[id],tx,ty+(wide?12:9),wide?31:21,'#f5f8ff',0,'center',ink,wide?350:W-212)
    if(!wave && id%5===4){
     const x=tx+(wide?110:43),by=ty-(wide?16:10)
     box(x-32,by-9,64,18,9,'#f44960',ink,2)
@@ -155,8 +166,17 @@ export class UI{
    // Counters
    if(wide)panel(left,top,248,203)
    for(let i=0;i<2;i++){
-    const x=wide?left+18:c-152+i*158,y=wide?top+20+i*91:top-27
+    const x=wide?left+18:compact?left:c-152+i*158
+    const y=wide?top+20+i*91:compact?58+i*38:top-27
     const a=i?e.occupancy:e.count,b=i?e.limit:e.total
+    if(compact){
+     box(x,y,sw,32,14,'#263143','#445269',1)
+     if(i)icon('belt',x+21,y+16,31)
+     else cube(x+21,y+16,21,palette.R)
+     label(i?L.belt:L.cubes,x+43,y+16,15,'#c7d3e6',0,'left')
+     label(i?a+'/'+b:a,x+sw-13,y+16,19,'white',2,'right')
+     continue
+    }
     if(!wide)box(x,y-1,146,23,11,'#263143','#445269',1)
     if(i)icon('belt',x+(wide?22:14),y+(wide?24:10),wide?49:23)
     else cube(x+(wide?22:14),y+(wide?24:10),wide?35:16,palette.R)
@@ -168,12 +188,13 @@ export class UI{
      if(i)for(let k=0;k<b;k++)box(x+3+210/b*k,y+57,210/b-4,9,4,k<a?'#aec7df':'#374258')
     }
    }
-   const sy=wide?top:btm+9,sw=wide?248:Math.min(W-20,400)
+   const sy=wide?top:compact?58:btm+9
    const f=sw/(slots+1)
-   panel(mid-sw/2,sy,sw,wide?110:52,15)
+   panel(mid-sw/2,sy,sw,wide?110:compact?76:52,15)
    if(wide)label(L.buffer+'  '+e.s.park.length+'/'+e.s.capacity,mid,sy+22,18,'white',3)
+   if(compact)label(L.buffer+'  '+e.s.park.length+'/'+e.s.capacity,mid,sy+14,14,'white',2)
    for(let i=0;i<=slots;i++){
-    const x=mid-sw/2+f*(i+.5)+this.r.slotOffset(i,e.s.park[i]?.uid),y=sy+(wide?70:27),a=Math.min(f-6,wide?44:42)
+    const x=mid-sw/2+f*(i+.5)+this.r.slotOffset(i,e.s.park[i]?.uid),y=sy+(wide?70:compact?49:27),a=Math.min(f-6,wide?44:42)
     const warning=e.s.park.length===e.s.capacity-1 && i===e.s.capacity-1
     box(x-a/2,y-a/2,a,a,10,warning?'rgba(246,57,71,'+(.55+.27*Math.sin(t*7))+')':'#111827',warning?'#ff9b98':'#47566b',2)
     if(i===e.s.capacity){
@@ -192,13 +213,16 @@ export class UI{
      this.r.slotFlash(i,e.s.park[i].uid,x,y,a)
     }
    }
-   const qy=sy+(wide?132:61),qh=wide?452:H-qy-77
+   const qy=sy+(wide?132:compact?86:61),qh=wide?452:H-qy-(compact?12:77)
    const lanes=e.s.lanes,fw=sw/lanes.length
    panel(mid-sw/2,qy,sw,qh,17)
    if(wide)label(L.queue,mid,qy+26,21,'#fff',4)
-   const start=qy+(wide?51:6),end=qy+qh-6
-   const extra=lanes.some(q=>q.length>(wide?4:2))?32:0
-   const row=wide?Math.min(fw*1.12,(end-start-extra)/4):Math.min(76,(end-start-extra)/2)
+   if(compact)label(L.queue,mid,qy+15,15,'#fff',3)
+   const start=qy+(wide?51:compact?30:6),end=qy+qh-6
+   const rows=wide?4:compact?Math.max(2,Math.floor((end-start)/tap)):2
+   const extra=lanes.some(q=>q.length>rows)?(wide?32:pill):0
+   const count=compact?Math.max(2,Math.floor((end-start-extra)/tap)):rows
+   const row=wide?Math.min(fw*1.12,(end-start-extra)/4):Math.min(76,(end-start-extra)/count)
    const visible=Math.floor((end-start-extra)/row+.001)
    const links=new Map()
    lanes.forEach((q,i)=>{
@@ -229,13 +253,14 @@ export class UI{
     })
     if(more){
      // Reserve the entire tap area below the gun rows, including in magnet mode.
-     const y=end-13,width=Math.min(58,fw-10),tap=Math.min(70,fw-2)
-     box(x-width/2,y-13,width,26,12,e.magnet?'#bc375b':'#111725','#647a98',1.3)
+     const y=end-(wide?13:pill/2-1),width=Math.min(58,fw-10),hit=Math.min(70,fw-2)
+     const ph=wide?26:32
+     box(x-width/2,y-ph/2,width,ph,12,e.magnet?'#bc375b':'#111725','#647a98',1.3)
      const remaining=q.length-visible-offset
      if(remaining)label('+'+remaining,x-8,y,14,'#fff',2)
      const dx=remaining?x+14:x,d=remaining?1:-1
      poly([dx-4,y-2*d,dx,y+2.5*d,dx+4,y-2*d],null,'#fff',2)
-     this.add('scroll',x-tap/2,y-17,tap,34,{i,pages:q.length-visible+1})
+     this.add('scroll',x-hit/2,y-pill/2,hit,pill,{i,pages:q.length-visible+1})
     }
    })
    this.r.links(links)
@@ -243,21 +268,25 @@ export class UI{
     panel(left,top+225,248,359)
     label(L.powers,left+124,top+256,21,'#fff',4)
    }
+   if(compact){
+    panel(left,136,sw,H-148)
+    label(L.powers,left+sw/2,152,15,'#fff',3)
+   }
    const names=['hint','extra','shuffle','magnet']
    names.forEach((name,i)=>{
-    const bw=wide?101:sw/4-5,bh=wide?129:58
-    const x=wide?left+17+i%2*113:mid-sw/2+i*sw/4+2
-    const y=wide?top+285+Math.floor(i/2)*145:H-69
+    const bw=wide?101:compact?(sw-26)/2:sw/4-5,bh=wide?129:compact?(H-198)/2:58
+    const x=wide?left+17+i%2*113:compact?left+9+i%2*(bw+8):mid-sw/2+i*sw/4+2
+    const y=wide?top+285+Math.floor(i/2)*145:compact?166+Math.floor(i/2)*(bh+9):H-69
     const enabled=!(i===1 && e.s.capacity>slots || i>=2 && !lanes.flat().length)
     ctx.globalAlpha=enabled?1:.5
     key(x,y,bw,bh,undefined,undefined,wide?16:12)
-    icon(name,x+bw/2,y+bh*.39,wide?60:33)
+    icon(name,x+bw/2,y+bh*.39,wide?60:compact?Math.min(54,bh*.51):33)
     const badgeX=x+bw-(wide?15:11),badgeY=y+(wide?14:10)
     if(progress.charges[name]){
      box(badgeX-8,badgeY-8,16,16,8,'#dbe6f8',ink,1.5)
      label(progress.charges[name],badgeX,badgeY,11,ink)
     }else video(badgeX,badgeY,wide?24:19)
-    label(L[name],x+bw/2,y+bh*.81,wide?(i===2?13:15):(i===2?11:12),'#eff4ff')
+    label(L[name],x+bw/2,y+bh*.81,wide?(i===2?13:15):compact?14:13,'#eff4ff',3,'center',ink,bw-5)
     ctx.globalAlpha=1
     if(enabled)this.add(name,x,y,bw,bh+4)
    })
@@ -298,9 +327,9 @@ export class UI{
   if(enabled)this.add('launch',x-w/2,y-h*.55,w,h,g.uid)
  }
  scrollMap(offset){
-  this.mapY=Math.max(0,Math.min(this.l.chapters.length*chapterHeight-mapHeight,offset))
+  this.mapY=Math.max(0,Math.min(this.l.chapters.length*chapterHeight-this.mapHeight,offset))
  }
- showPage(i){this.scrollMap(i*chapterHeight)}
+ showPage(i){this.mapY=i*chapterHeight}
  overlay(e,W,H,wide,progress){
   this.hits=[]
   const L=this.l,x=W/2,y=H/2
@@ -309,37 +338,48 @@ export class UI{
   ctx.globalAlpha=alpha
   box(0,0,W,H,0,'#060a14bd')
   if(this.modal==='map'){
-   local(x,y,wide?1.26:1,()=>{
-    panel(-167,-239,334,478)
-    key(118,-226,36,35);icon('close',136,-209,24)
-    const a=wide?1.26:1
+   const side=W>H && this.r.h<490
+   // Fit one full chapter in landscape and three complete card rows in portrait.
+   const a=wide?1.26:side?Math.min(W/540,H/266,1.3/this.scale):Math.min(W/344,H/524)
+   const mapHeight=this.mapHeight=side?chapterHeight:wide?334:362
+   const mapY=y-(side || wide?0:14*a)
+   this.scrollMap(this.mapY)
+   local(x,mapY,a,()=>{
+    if(side)panel(-262,-125,524,250)
+    else panel(-167,-239,334,144+mapHeight)
+    const closeX=side?-102:136,closeY=side?-94:-209
+    key(closeX-18,closeY-17,36,35);icon('close',closeX,closeY,24)
     this.mapScale=a*this.scale
-    const button=(name,u,v,w,h,val)=>this.add(name,x+a*u,y+a*v,w*a,h*a,val)
-    button('close',112,-231,46,46)
+    const button=(name,u,v,w,h,val)=>this.add(name,x+a*u,mapY+a*v,w*a,h*a,val)
+    button('close',closeX-23,closeY-23,46,46)
     const unlocked=endlessOpen(progress)
     const selected=['#677993','#42536d']
-    key(-151,-228,107,39,...(!e.level.wave?selected:[]))
-    label(L.campaign,-98,-209,15)
-    button('campaign',-151,-228,107,42)
-    key(-38,-228,145,39,...(e.level.wave?selected:[]))
-    label(unlocked?L.stream:L.endless,unlocked?34:45,-216,unlocked?13:14)
+    const ax=side?-250:-151,ay=side?-114:-228
+    key(ax,ay,107,39,...(!e.level.wave?selected:[]))
+    label(L.campaign,ax+53,ay+19,15)
+    button('campaign',ax,ay-2,107,46)
+    const bx=side?-250:-38,by=side?-60:-228,bw=side?168:145
+    key(bx,by,bw,39,...(e.level.wave?selected:[]))
+    const textX=bx+Math.floor(bw/2)
+    label(unlocked?L.stream:L.endless,textX+(unlocked?0:11),by+12,unlocked?13:14)
     if(unlocked){
-     label(L.wave(progress.endlessCurrentRun?.wave??1),34,-200,11,'#d3deef')
-     button('endless',-38,-228,145,42)
+     label(L.wave(progress.endlessCurrentRun?.wave??1),textX,by+28,11,'#d3deef')
+     button('endless',bx,by-2,bw,46)
     }else{
-     lock(-22,-209,20)
-     label(L.unlockEndless,45,-200,11,'#ced9ee')
+     lock(bx+16,by+19,20)
+     label(L.unlockEndless,textX+11,by+28,11,'#ced9ee')
     }
     const page=Math.floor((this.mapY+mapHeight*.45)/chapterHeight)
     L.chapters.forEach((name,i)=>{
-     const u=-151+44*i
-     key(u,-175,38,36,...(page===i?selected:[undefined,undefined]),10)
-     label(i+1,u+19,-157,18,'#fff',3)
-     button('page',u-2,-179,42,46,i)
+     const u=side?-251+44*(i%4):-151+44*i,v=side?1+55*Math.floor(i/4):-175
+     key(u,v,38,36,...(page===i?selected:[undefined,undefined]),10)
+     label(i+1,u+19,v+18,18,'#fff',3)
+     button('page',u-3,v-4,44,46,i)
     })
-    const top=-118,bottom=top+mapHeight
-    this.mapRect={x:(x-160*a)*this.scale,y:(y+a*top)*this.scale,w:320*this.mapScale,h:mapHeight*this.mapScale}
+    const top=side?-116:-118,bottom=top+mapHeight,dx=side?94:0
+    this.mapRect={x:(x+(dx-160)*a)*this.scale,y:(mapY+a*top)*this.scale,w:320*this.mapScale,h:mapHeight*this.mapScale}
     ctx.save()
+    ctx.translate(dx,0)
     ctx.beginPath();ctx.rect(-158,top,308,mapHeight);ctx.clip()
     L.chapters.forEach((name,i)=>{
      const pos=top+i*chapterHeight-this.mapY
@@ -357,23 +397,26 @@ export class UI{
        lock(u+28,v+31,26)
       }else{
        const y1=Math.max(v,top),height=Math.min(v+89,bottom)-y1
-       if(height>=20)button('level',u,y1,56,height,id)
+       if(height*this.mapScale>=40)button('level',dx+u,y1,56,height,id)
       }
      }
     })
     ctx.restore()
     const ratio=mapHeight/(chapterHeight*L.chapters.length)
-    box(153,top,5,mapHeight,3,ink)
-    box(153,top+this.mapY*ratio,5,mapHeight*ratio,3,'#9de9ff')
+    box(dx+153,top,5,mapHeight,3,ink)
+    box(dx+153,top+this.mapY*ratio,5,mapHeight*ratio,3,'#9de9ff')
    })
   }else{
    const win=this.modal==='win'
-   panel(x-158,y-182,316,364)
+   const short=H<390
+   const half=short?158:182
+   panel(x-158,y-half,316,2*half)
    const wave=e.level.wave
    const title=wave?L.waveWin(wave):e.level.id===levels.length-1?L.done:L.win
-   label(win?title:L.lost,x,y-143,win && title.length<13?29:22,'#f0f5ff')
+   label(win?title:L.lost,x,y-(short?126:143),win && title.length<13?29:22,'#f0f5ff')
    if(!win){
-    preview(e.level,x-44,y-111,88)
+    const a=short?70:88
+    preview(e.level,x-a/2,y-a-23,a)
     if(!wave || !e.clearedSlots){
      key(x-143,y-6,286,49)
      video(x-121,y+18,24)
@@ -384,11 +427,13 @@ export class UI{
     key(x-123,y+57,246,44)
     label(wave?L.restartRun:L.reset,x,y+79,wave?15:18)
     this.add(wave?'restartRun':'reset',x-123,y+57,246,48)
-    label(L.map,x,y+137,16,'#caf3ff',2)
-    this.add('map',x-123,y+115,246,45)
+    const mapY=y+(short?130:137)
+    label(L.map,x,mapY,16,'#caf3ff',2)
+    this.add('map',x-123,mapY-22,246,45)
     return
    }
-   preview(e.level,x-57,y-115,114)
+   const a=short?92:114
+   preview(e.level,x-a/2,y-a-1,a)
    if(this.justUnlocked){
     box(x-133,y+5,266,28,12,'#384b91','#90afff',1.5)
     icon('endless',x-114,y+19,23)
