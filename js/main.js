@@ -5,6 +5,7 @@ import {localize} from './i18n.js'
 import {levels} from './levels.js'
 import {generateWave,endlessOpen} from './endless.js'
 import {Engine} from './engine.js'
+import {pair} from './solver.js'
 import {Renderer} from './renderer.js'
 import {Effects} from './audio.js'
 import {UI} from './ui.js'
@@ -41,6 +42,7 @@ function sync(){
 function emit(name,data){
  audio.play(name)
  renderer.effect(name,data)
+ if(ui.lesson===1 && (name==='pop' || name==='crack'))finishLesson(true)
  if(name==='win' || name==='lost'){
   if(name==='win' && engine.level.wave){
    const {wave}=engine.level
@@ -78,13 +80,36 @@ function startWave(restart=false){
 }
 function enter(level){
  engine=new Engine(level,emit)
+ ui.lesson=level===levels[0] && !progress.guideDone && !progress.completed.includes(0)?1:0
  platform.saveProgress(progress)
  renderer.fx=[]
  ui.justUnlocked=false;ui.modal=null;ui.offset=[];ui.until=0;ui.hover=null
  sync()
 }
+function finishLesson(showParking=false){
+ ui.lesson=showParking?2:0
+ if(showParking)ui.lessonUntil=t+3.5
+ if(!progress.guideDone){
+  progress.guideDone=true
+  platform.saveProgress(progress)
+ }
+}
 function notice(key){
- ui.notice=key;ui.until=t+2
+ ui.notice=key;ui.feedback=null;ui.until=t+2
+}
+function explainLaunch(uid){
+ const s=engine.s,g=s.lanes.flat().find(item=>item.uid===uid)
+ function toast(text,duration=1.8){
+  ui.notice=null;ui.feedback=text;ui.until=t+duration
+ }
+ if(g?.lock>s.removed)return toast(strings.lockedGun(g.lock-s.removed))
+ if(engine.occupancy>=engine.limit)return toast(strings.beltFull)
+ if(g?.linkId && !engine.magnet){
+  if(!pair(s,g))return toast(strings.pairWait)
+  if(engine.occupancy+2>engine.limit)return toast(strings.pairSpace)
+ }
+ if(!engine.ready)return toast(strings.launchWait,.6)
+ toast(strings.noTarget)
 }
 function draw(dt=0){ui.draw(engine,t,dt,progress)}
 function resize(){
@@ -106,6 +131,7 @@ async function press({action,value}){
  switch(action){
   case 'launch':
    if(engine.launch(value)){ui.until=0;if(!engine.magnet)ui.offset=[]}
+   else explainLaunch(value)
    break
   case 'sound':
    progress.sound=audio.enabled=!audio.enabled
@@ -114,7 +140,10 @@ async function press({action,value}){
   case 'endlessLocked':notice(action);break
   case 'map':ui.showPage(levels[progress.level].chapter);ui.modal='map';break
   case 'page':ui.showPage(value);break
-  case 'close':ui.modal=engine.status==='play'?null:engine.status;break
+  case 'close':
+   if(value==='guide')finishLesson()
+   else ui.modal=engine.status==='play'?null:engine.status
+   break
   case 'reset':engine.level.wave?startWave():start(progress.level);break
   case 'campaign':case 'endless':
    if(action===progress.mode)ui.modal=engine.status==='play'?null:engine.status
@@ -191,6 +220,7 @@ canvas.addEventListener('pointerdown',e=>{
   canvas.setPointerCapture(e.pointerId)
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,offset:ui.mapY,b}
  }else if(b){ui.pressFx(b,t);press(b)}
+ else if(ui.lesson && !ui.modal){finishLesson();draw()}
 })
 for(const type of ['pointercancel','lostpointercapture']){
  canvas.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null})

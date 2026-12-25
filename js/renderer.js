@@ -343,30 +343,34 @@ export class Renderer{
   for(const [id,[a,b]] of points){
    if(!b || !a.visible && !b.visible)continue
    const pulse=this.linkPulse(id)
-   const light=pulse?'#fff76a':'#93ffff'
-   const together=a.visible && b.visible && a.y===b.y
-   const dy=together?a.a*.3:0
-   if(together){
-    a.x=a.cx+a.a*.36
-    b.x=b.cx-b.a*.36
+   // Route long links along the divider, clear of the numbers in either lane.
+   const light=pulse?'#ffffce':'#ffdf76'
+   const edge='#59280f'
+   const line=[a.visible?a.x:a.seam,a.y]
+   if(Math.abs(b.y-a.y)>Math.min(a.a,b.a)){
+    const bend=Math.sign(b.y-a.y)*8
+    if(a.visible)line.push(a.seam,a.y+bend)
+    if(b.visible)line.push(b.seam,b.y-bend)
    }
-   const line=[a.x,a.y+dy,b.x,b.y+dy]
+   line.push(b.visible?b.x:b.seam,b.y)
    ctx.save()
-   const width=pulse?9+2*Math.sin(pulse.age*36):8
-   poly(line,null,'#00ffe967',width+6)
-   poly(line,null,'#1c697c',width+2)
-   poly(line,null,'#05ccc3',width)
-   poly(line,null,light,width*.45)
+   const width=pulse?5+Math.sin(pulse.age*36):4
+   poly(line,null,edge,width+2.6)
+   poly(line,null,'#c67a21',width)
+   poly(line,null,light,width*.48)
    for(const p of [a,b]){
     if(!p.visible){
-     poly([p.x-5,p.y-4,p.x,p.y+2,p.x+5,p.y-4],null,light,3)
+     const d=p.above?-1:1
+     const tip=[p.seam-4,p.y-3*d,p.seam,p.y+d,p.seam+4,p.y-3*d]
+     poly(tip,null,edge,5)
+     poly(tip,null,light,2.5)
      continue
     }
-    local(p.x,p.y+dy,Math.min(1,p.a/48),()=>{
-     box(-9,-7,18,14,5,'#198485','#965127',6)
-     box(-9,-7,18,14,5,null,gradient(-7,14,'#fff9b1','#ffb414'),4)
-     poly([-4,0,4,0],null,light,3)
-    },-.53)
+    local(p.x,p.y,Math.min(1,p.a/47),()=>{
+     oval(0,0,7,6,edge,edge,6)
+     oval(0,0,7,6,null,gradient(-7,14,'#fffaaf',light,'#d77916'),3.5)
+     oval(-2,-5,2.4,1,'#fffce2')
+    },-.35)
    }
    ctx.restore()
   }

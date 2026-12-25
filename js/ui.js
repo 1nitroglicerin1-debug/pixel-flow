@@ -64,6 +64,19 @@ function portraitKey(x,y,w,h,paint,r){
  box(x,y,w,h,r,gradient(y,h,top,bottom,edge),'#ffffffba',1.5)
  box(x+3,y+2,w-6,h*.42,r-3,gradient(y,h*.45,'#ffffff50','#ffffff00'))
 }
+function guideArrow(x,y,t,direction){
+ local(x+direction*3*Math.sin(t*6),y,1,()=>{
+  ctx.scale(direction,1)
+  const shape=[-12,-5,-3,-5,-3,-11,11,0,-3,11,-3,5,-12,5]
+  poly(shape,'#ffb517','#73380d',5)
+  poly(shape,gradient(-9,18,'#fff78d','#ffbf18','#ff8d11'),'#fff9d6',2)
+ })
+}
+function toast(text,x,y,w){
+ box(x-w/2,y-15,w,33,12,'#102d50')
+ box(x-w/2,y-17,w,33,12,gradient(y-17,33,'#315f8a','#1b375a'),'#ffd679',1.8)
+ label(text,x,y,15,'#fff7dd',0,'center',ink,w-16)
+}
 function plaque(x,y,w,h,text){
  local(x,y,h/40,()=>{
   const a=w*20/h
@@ -232,6 +245,19 @@ export class UI{
  add(action,x,y,w,h,value){
   this.hits.push({action,x:x*this.scale,y:y*this.scale,w:w*this.scale,h:h*this.scale,value})
  }
+ guide(x,y,w,step){
+  const lines=step===1?this.l.aimGuide:this.l.parkGuide
+  const skip=84,h=Math.max(42,44/this.scale)
+  const left=x-w/2,bx=left+w-skip
+  box(left,y-19,w,42,14,'#153254')
+  box(left,y-21,w,42,14,gradient(y-21,42,'#275e91','#18375f'),'#ffdc84',1.8)
+  oval(left+20,y,12,12,gradient(y-12,24,'#fff396','#f6a729'),'#804320',1.4)
+  label(step,left+20,y,16,ink)
+  for(let i=0;i<2;i++)label(lines[i],left+39,y-8+i*16,14,i?'#ffdf84':'#fff',0,'left',ink,w-skip-45)
+  box(bx,y-15,skip-6,30,10,gradient(y-15,30,'#fffae5','#ffd58e'),'#854521',1.2)
+  label(this.l.skip,bx+(skip-6)/2,y,13,ink,0,'center',ink,skip-12)
+  this.add('close',bx,y-h/2,skip,h,'guide')
+ }
  draw(e,t,dt,progress){
   this.hits=[]
   this.r.begin(dt,e.level,t)
@@ -263,6 +289,10 @@ export class UI{
    const mid=landscape?right+sw/2:c
    const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):29+10*extraHeight
    const wave=e.level.wave
+   if(this.lesson===2 && t>=this.lessonUntil)this.lesson=0
+   const guide=this.lesson && !this.modal && !e.magnet && !(this.until>t)
+   const feedback=!this.modal && this.until>t && this.feedback
+   const useParking=feedback && !landscape && !e.s.park.length
    if(wide){
     const logo=sprites.get('icon_logo')
     if(logo)ctx.drawImage(logo,left-5,ty-56,112,112)
@@ -316,11 +346,18 @@ export class UI{
    }
    this.r.board(e,c-size/2,top,size,t)
    const hit=this.r.fx.findLast(f=>f.type==='pop' && f.age<.2)
+   const banner=guide || (feedback && !useParking)
+   if(banner){
+    const x=wide?mid:compact?left+sw/2:c
+    const y=wide?base+135:compact?96:(ty+25+top)/2
+    if(guide)this.guide(x,y,wide?sw+14:sw,this.lesson)
+    else toast(feedback,x,y,sw)
+   }
    if(wide){
     panel(left,top+22,sw,207)
     plaque(left+sw/2,top+26,168,38,'Цели')
    }
-   for(let i=0;i<2;i++){
+   if(wide || !banner)for(let i=0;i<2;i++){
     const x=wide?left+21:compact?left:c-sw/2+i*(sw/2+5)
     const y=wide?top+60+i*79:compact?60+i*42:ty+30+extraHeight*8
     const a=i?e.occupancy:e.count,b=i?e.limit:e.total
@@ -372,6 +409,7 @@ export class UI{
    const full=e.occupancy>=e.limit
    const open=e.s.park.length?exposed(e.s):null
    for(let i=0;i<=slots;i++){
+    if(useParking && i<slots)continue
     const x=px+gutter+f*(i+.5),y=sy+(wide?69:compact?41:ph*.45)
     const a=Math.min(f-(wide?7:10),wide?47:compact?39:ph*.68),width=landscape?a:f-14
     const warning=e.s.park.length===e.s.capacity-1 && i===e.s.capacity-1
@@ -398,6 +436,7 @@ export class UI{
      this.turret(e,parked,x,y,a*(landscape?.81:.91),t,f,tap,live,this.r.slotOffset(i,parked.uid),!live || full)
     }
    }
+   if(useParking)toast(feedback,px+slots*f/2+3,sy+ph*.44,slots*f-12)
    const qy=wide?top+190:compact?sy+ph+24:sy+ph+parkGap
    const qh=wide?333:compact?H-qy-footer:queueBottom-qy
    const lanes=e.s.lanes,inset=wide?10:4,fw=(sw-2*inset)/lanes.length
@@ -409,6 +448,14 @@ export class UI{
    const visible=wide?rows:Math.max(2,Math.min(rows,Math.floor((end-start-extra)/tap)))
    const row=(end-start-extra)/visible
    const links=new Map()
+   let aim
+   if(guide && this.lesson===1){
+    aim=e.hint
+    if(aim==null){
+     const targets=open || exposed(e.s)
+     aim=lanes.find(q=>q[0] && targets.has(q[0].c))?.[0].uid
+    }
+   }
    lanes.forEach((q,i)=>{
     const x=px+inset+(i+.5)*fw,lane=x-fw/2+4
     box(lane,start,fw-8,end-start,12,'#84411e','#ffca87',2)
@@ -429,13 +476,18 @@ export class UI{
      if(g.linkId){
       if(!links.has(g.linkId))links.set(g.linkId,[])
       const points=links.get(g.linkId)
-      points.push({x:cx+(points.length?-1:1)*a*.54,cx,a,
-       y:shown?y:j<=0?start+6:end-extra-6,visible:shown})
+      const direction=points.length?-1:1
+      points.push({x:cx+direction*a*.41,a,seam:x+direction*fw/2,above:j<=0,
+       y:shown?y+a*.14:j<=0?start+7:end-extra-7,visible:shown})
      }
      if(!shown)return
      const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
      const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
      this.turret(e,g,x,y,a*(enabled?1:.91),t,fw,row,enabled,cx-x,enabled && (full || blocked))
+     if(g.uid===aim){
+      const direction=i===0?-1:1
+      guideArrow(x-direction*(fw/2-9),y+a*.12,t,direction)
+     }
     })
     if(more){
      // Reserve the entire tap area below the gun rows, including in magnet mode.
@@ -502,7 +554,9 @@ export class UI{
  }
  turret(e,g,x,y,a,t,w,h,enabled,offset,muted){
   const locked=g.lock>e.s.removed
-  if(enabled && !locked)this.add('launch',x-w/2,y-h/2,w,h,g.uid)
+  // Keep unavailable guns tappable for feedback. Engine.launch still validates the move.
+  if(enabled || locked || g.linkId || e.occupancy>=e.limit || e.s.park.includes(g))
+   this.add('launch',x-w/2,y-h/2,w,h,g.uid)
   x+=offset
   const hint=g.uid===e.hint || g.linkId && pair(e.s,g)?.some(p=>p.uid===e.hint) || e.magnet
   if(!locked && !muted && (hint || enabled)){
