@@ -19,8 +19,12 @@ const assetsReady=preloadAssets().catch(()=>{})
 platform.init()
 const strings=localize(platform.getLang())
 const ui=new UI(renderer,strings)
-const progress={level:0,endlessBestWave:0,endlessCurrentRun:null,sound:true,completed:[],...platform.loadProgress()}
-progress.charges??={hint:1,shuffle:1,extra:1,magnet:1}
+// loadProgress() is already sanitized, so every field has a valid type here and
+// a malformed save can never throw inside unlock() or the first frame.
+const saved=platform.loadProgress()
+const progress={level:0,endlessBestWave:0,endlessCurrentRun:null,sound:true,completed:[],...saved}
+// Charges are per booster: a save holding one key must not hide the other three.
+progress.charges={hint:1,shuffle:1,extra:1,magnet:1,...(saved.charges||{})}
 function unlock(){
  progress.unlocked=0
  while(progress.unlocked<levels.length-1 && progress.completed.includes(progress.unlocked))progress.unlocked++
@@ -28,6 +32,10 @@ function unlock(){
 unlock()
 audio.enabled=progress.sound
 let engine,busy=false,blurred=false,playing=false,t=0,last=performance.now()
+// Fullscreen ads run only after a won campaign level, never earlier than level 3
+// and never more often than once every two minutes.
+const INTERSTITIAL_AFTER=3,INTERSTITIAL_COOLDOWN=120000
+let interstitialAt=0
 function sync(){
  const active=!document.hidden && !blurred && !busy && !ui.modal
  if(active!==playing){
@@ -59,6 +67,17 @@ function emit(name,data){
   sync()
  }
  if(name==='none')notice(name)
+}
+// Interstitial between campaign levels: only after a win, only from level 3 on,
+// never during a loss rescue and not more often than INTERSTITIAL_COOLDOWN.
+async function interstitial(id){
+ if(engine.level.wave || id<INTERSTITIAL_AFTER-1)return
+ const now=performance.now()
+ if(interstitialAt && now-interstitialAt<INTERSTITIAL_COOLDOWN)return
+ interstitialAt=now
+ busy=true;sync()
+ try{await platform.showInterstitial()}
+ finally{busy=false;sync()}
 }
 function start(id){
  if(!flags.UNLOCK_ALL_FOR_TESTING && id>progress.unlocked)id=progress.unlocked
@@ -102,9 +121,15 @@ function explainLaunch(uid){
  function toast(text,duration=1.8){
   ui.notice=null;ui.feedback=text;ui.until=t+duration
  }
- if(g?.lock>s.removed)return toast(strings.lockedGun(g.lock-s.removed))
+  // Magnet is paid for: a parked gun is not a magnet target, say so and keep the mode on.
+  if(!g){
+   const parked=s.park.find(item=>item.uid===uid)
+   if(parked && engine.magnet)return toast(strings.magnetPark)
+   return toast(strings.noTarget)
+  }
+ if(g.lock>s.removed)return toast(strings.lockedGun(g.lock-s.removed))
  if(engine.occupancy>=engine.limit)return toast(strings.beltFull)
- if(g?.linkId && !engine.magnet){
+ if(g.linkId && !engine.magnet){
   if(!pair(s,g))return toast(strings.pairWait)
   if(engine.occupancy+2>engine.limit)return toast(strings.pairSpace)
  }
@@ -154,7 +179,10 @@ async function press({action,value}){
    break
   case 'nextWave':startWave();break
   case 'restartRun':startWave(true);break
-  case 'level':start(value);break
+  case 'level':
+   if(ui.modal==='win')await interstitial(value)
+   start(value)
+   break
   case 'scroll':{
    const {i,pages}=value
    ui.offset[i]=((ui.offset[i]||0)+1)%pages
@@ -162,7 +190,10 @@ async function press({action,value}){
   }
   default:
    ui.offset=[]
-   if(engine.magnet && action==='magnet'){engine.magnet=false;break}
+    // Tapping the magnet key again only cancels an active mode; it never refunds.
+    if(engine.magnet && action==='magnet'){engine.magnet=false;break}
+    // No deep cannon in the queue: refuse before any charge or ad is spent.
+    if(action==='magnet' && !engine.hasDeepCannon()){notice('magnetNone');break}
    const apply=()=>{
     if(action==='rescue'){
      engine.rescue()
@@ -257,7 +288,6 @@ fontReady.then(redraw)
 platform.whenReadyLang?.().then(lang=>{
  if(!lang || lang===strings.lang)return
  Object.assign(strings,localize(lang))
- strings.lang=lang
  ui.l=strings
  ui.titleWords=strings.title.split(' ')
  ui.waveWords=[strings.endless,strings.stream.split(' ').at(-1)]

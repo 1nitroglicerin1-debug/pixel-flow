@@ -3,6 +3,16 @@ import {palette} from './config.js'
 export const sprites=new Map()
 const mutedSprites=new Map()
 
+// Deepen and cool the artwork instead of bleaching it. The old 42% grey wash
+// collapsed cyan, white and yellow into the same mud, so the next two moves
+// could not be read. White stays the brightest plate and pink is pushed into a
+// clearly purple hue, otherwise W reads as pale blue and P drifts into R.
+const mutedLook={
+ W:{filter:'saturate(1.30) brightness(.955) contrast(.96)',wash:'rgba(56,70,98,.11)'},
+ P:{filter:'saturate(1.90) brightness(.88) contrast(.96)',wash:'rgba(56,70,98,.14)'}
+}
+const mutedDefault={filter:'saturate(1.55) brightness(.84) contrast(.94)',wash:'rgba(56,70,98,.20)'}
+
 export function getMutedSprite(key){
  const cached=mutedSprites.get(key)
  if(cached)return cached
@@ -12,21 +22,24 @@ export function getMutedSprite(key){
  canvas.width=image.naturalWidth
  canvas.height=image.naturalHeight
  const ctx=canvas.getContext('2d')
- // Deepen and cool the artwork instead of bleaching it. The old 42% grey
- // wash collapsed cyan, white and yellow into the same mud, so the next two
- // moves could not be read. Lower the brightness, tint toward slate, then
- // push the surviving hue back out: rear rows recede but stay nameable.
+ const look=mutedLook[key.slice(-1)]||mutedDefault
+ // Old iOS Safari has no ctx.filter (typeof is 'undefined'). The sprite must
+ // still be drawn, otherwise the whole cannon disappears from the rear rows:
+ // only the cooling wash is lost there.
+ let filtered=false
  if(typeof ctx.filter==='string'){
   try{
-   ctx.filter='saturate(1.55) brightness(.84) contrast(.94)'
+   ctx.filter=look.filter
    ctx.drawImage(image,0,0)
    ctx.filter='none'
+   filtered=true
   }catch{
-   ctx.filter='none'
+   try{ctx.filter='none'}catch{}
   }
  }
+ if(!filtered)ctx.drawImage(image,0,0)
  ctx.globalCompositeOperation='source-atop'
- ctx.fillStyle='rgba(56,70,98,.20)'
+ ctx.fillStyle=look.wash
  ctx.fillRect(0,0,canvas.width,canvas.height)
  ctx.globalCompositeOperation='source-over'
  mutedSprites.set(key,canvas)

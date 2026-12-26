@@ -16,6 +16,14 @@ async def scenario(browser,w,h):
     # The platform serves /sdk.js itself; locally answer with an empty stub so
     # the page never logs a missing-script error.
     await p.route('**/sdk.js',lambda r: r.fulfill(status=200,content_type='text/javascript',body=''))
+    # The body below walks all 70 levels on a fresh profile, so it runs with the
+    # test flag forced on in this isolated context only. The real release flag is
+    # asserted separately at the end of the same scenario (see below).
+    async def testflag(route):
+        source=Path('js/config.js').read_text(encoding='utf-8')
+        source=source.replace('UNLOCK_ALL_FOR_TESTING: false','UNLOCK_ALL_FOR_TESTING: true')
+        await route.fulfill(content_type='text/javascript',body=source)
+    await p.route('**/js/config.js*',testflag)
     response=await p.goto(URL)
     assert '<title>Блок Бум</title>' in await response.text()
 
@@ -359,11 +367,20 @@ async def scenario(browser,w,h):
     await click('launch',uid)
     assert await v.evaluate("(v,uid)=>!v.e.magnet && v.launches.at(-1)===uid",uid)
     assert await v.evaluate("v=>Object.values(v.progress.charges).every(n=>n===0)")
-    # Simulate the release flag in this isolated browser context only.
-    async def release(route):
-        source=Path('js/config.js').read_text(encoding='utf-8').replace('UNLOCK_ALL_FOR_TESTING: true','UNLOCK_ALL_FOR_TESTING: false')
-        await route.fulfill(content_type="text/javascript",body=source)
-    await p.route('**/js/config.js*',release)
+    # Release check: the real js/config.js that ships in the ZIP must keep the
+    # progress closed, the Endless mode locked and expose only Level 1.
+    await p.unroute('**/js/config.js*')
+    await p.evaluate("([key,data])=>localStorage.setItem(key,JSON.stringify(data))",[KEY,dict(completed=[])])
+    await p.reload()
+    v=await attach()
+    assert await v.evaluate("v=>v.e.level.id===0")
+    await click('map')
+    assert await v.evaluate("v=>v.ui.hits.filter(b=>b.action==='level').length===1")
+    assert await v.evaluate("v=>!v.ui.hits.some(b=>b.action==='endless')")
+    await click('close')
+    assert await v.evaluate("v=>v.ui.hits.some(b=>b.action==='endlessLocked')")
+    saved.setdefault('mode','campaign')
+    await reload_with(saved)
     await reload_with(saved)
     assert await v.evaluate('v=>v.e.level.id===1')
     await click('map')

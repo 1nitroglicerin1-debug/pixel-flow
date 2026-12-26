@@ -1,5 +1,5 @@
 export const flags = {
- UNLOCK_ALL_FOR_TESTING: true // Переключить в false перед релизом на Этапе 3
+ UNLOCK_ALL_FOR_TESTING: false // Переключить в false перед релизом на Этапе 3
 }
 export const palette = {
  R:'#e74942', P:'#ef9bd8', Y:'#f3c74e', O:'#ef873e',

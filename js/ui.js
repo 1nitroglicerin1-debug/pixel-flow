@@ -420,7 +420,7 @@ export class UI{
    }
    if(wide){
     panel(left,top+22,sw,207)
-    plaque(left+sw/2,top+26,168,38,'Цели')
+    plaque(left+sw/2,top+26,168,38,L.goals)
    }
    if(wide || !banner)for(let i=0;i<2;i++){
     const x=wide?left+21:compact?left:c-sw/2+i*(sw/2+5)
@@ -577,7 +577,7 @@ export class UI{
       }
       if(!shown)return
       const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
-      const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
+      const blocked=g.linkId && !e.magnet && (pair(e.s,g)&&e.occupancy+2>e.limit)
       this.turret(e,g,x,y,a,t,fw,height,enabled,cx-x,enabled && (full || blocked),rear)
       if(g.uid===aim){
        const direction=i===0?-1:1

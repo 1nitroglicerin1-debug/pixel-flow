@@ -57,6 +57,9 @@ export class Engine{
     if(q.length)q[0].hidden=false
    }
   }else{
+   // Магнит выбирает пушки только в очереди. Клик по парковке — отказ без
+   // списания: оплаченный заряд остаётся активным и не сгорает впустую.
+   if(this.magnet)return false
    // Пустой запуск с парковки запрещён: пушка без открытого цвета вернётся с тем же ammo.
    if(!exposed(this.s).has(g.c))return false
    park.splice(index,1)
@@ -78,7 +81,11 @@ export class Engine{
    s.capacity=slots+1
    if(s.park.length===s.capacity-1)this.emit('warn')
   }
-  if(type==='magnet')this.magnet=true
+  if(type==='magnet'){
+   // Paying for a magnet with nothing deep in the lanes would burn the charge.
+    if(!this.hasDeepCannon())return 'magnetNone'
+   this.magnet=true
+  }
   if(type==='hint'){
    if(this.occupancy){this.pending=true;return 'wait'}
    this.hint=solve(s,1800,performance.now()+95)?.[0]
@@ -100,6 +107,11 @@ export class Engine{
  }
  hasMagnetTarget(){
   return this.s.lanes.some(q=>q.some(g=>!locked(this.s,g)))
+ }
+ // A paid magnet is only worth activating when some lane holds a deep cannon:
+ // a gun below the first row that the player cannot tap otherwise.
+ hasDeepCannon(){
+  return this.s.lanes.some(q=>q.some((g,index)=>index>0 && !locked(this.s,g)))
  }
  get canRescue(){
   if(this.status!=='lost' || this.level.wave && this.clearedSlots)return false
