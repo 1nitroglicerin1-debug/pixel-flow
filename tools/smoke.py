@@ -13,6 +13,9 @@ async def scenario(browser,w,h):
     errors=[]
     p.on('pageerror',lambda e: errors.append(str(e)))
     p.on('console',lambda e: errors.append(e.text) if e.type=='error' else None)
+    # The platform serves /sdk.js itself; locally answer with an empty stub so
+    # the page never logs a missing-script error.
+    await p.route('**/sdk.js',lambda r: r.fulfill(status=200,content_type='text/javascript',body=''))
     response=await p.goto(URL)
     assert '<title>Блок Бум</title>' in await response.text()
 
@@ -360,7 +363,7 @@ async def scenario(browser,w,h):
     async def release(route):
         source=Path('js/config.js').read_text(encoding='utf-8').replace('UNLOCK_ALL_FOR_TESTING: true','UNLOCK_ALL_FOR_TESTING: false')
         await route.fulfill(content_type="text/javascript",body=source)
-    await p.route('**/js/config.js',release)
+    await p.route('**/js/config.js*',release)
     await reload_with(saved)
     assert await v.evaluate('v=>v.e.level.id===1')
     await click('map')

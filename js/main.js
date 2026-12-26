@@ -12,12 +12,11 @@ import {UI} from './ui.js'
 
 const canvas=document.querySelector('#game')
 const renderer=new Renderer(canvas),audio=new Effects()
+// The board is playable on the very first frame: artwork and font have local
+// fallbacks, so nothing here waits for the network or for the platform SDK.
 const fontReady=document.fonts.load('900 20px Nunito','Яблоко Pixel').then(()=>document.fonts.ready).catch(()=>{})
-await Promise.all([
- platform.init(),
- preloadAssets(),
- Promise.race([fontReady,new Promise(resolve=>setTimeout(resolve,2500))])
-])
+const assetsReady=preloadAssets().catch(()=>{})
+platform.init()
 const strings=localize(platform.getLang())
 const ui=new UI(renderer,strings)
 const progress={level:0,endlessBestWave:0,endlessCurrentRun:null,sound:true,completed:[],...platform.loadProgress()}
@@ -119,12 +118,14 @@ function resize(){
  if(renderer.w)draw()
 }
 function frame(now){
- const dt=last===null?0:Math.max(0,Math.min(.05,(now-last)/1000))
+ const gap=last===null?0:now-last
+ const dt=Math.max(0,Math.min(.05,gap/1000))
  last=now
  if(!blurred && !document.hidden && !busy){
   t+=dt
   if(playing)engine.update(dt)
   draw(dt)
+  renderer.sampleFrame(gap)
  }
  requestAnimationFrame(frame)
 }
@@ -249,6 +250,18 @@ if(!levels[progress.level])progress.level=0
 if(progress.mode==='endless' && endlessOpen(progress))startWave()
 else start(progress.level)
 resize()
-fontReady.then(()=>{if(renderer.w)draw()})
+function redraw(){if(renderer.w)draw()}
+// Late artwork, the web font and the SDK language all repaint the same frame.
+assetsReady.then(redraw)
+fontReady.then(redraw)
+platform.whenReadyLang?.().then(lang=>{
+ if(!lang || lang===strings.lang)return
+ Object.assign(strings,localize(lang))
+ strings.lang=lang
+ ui.l=strings
+ ui.titleWords=strings.title.split(' ')
+ ui.waveWords=[strings.endless,strings.stream.split(' ').at(-1)]
+ redraw()
+})
 platform.ready()
 requestAnimationFrame(frame)

@@ -802,7 +802,7 @@ export class UI{
    panel(x-158,y-half,316,2*half)
    const wave=e.level.wave
    const title=wave?L.waveWin(wave):e.level.id===levels.length-1?L.done:L.win
-   const loss=e.s.park.length<e.s.capacity?'Нет доступных ходов':L.lost
+   const loss=e.s.park.length<e.s.capacity?L.noMoves:L.lost
    label(win?title:loss,x,y-(short?126:143),win && title.length<13?31:23,win?'#a95614':ink,0,'center',ink,294)
    if(!win){
     const a=short?70:88

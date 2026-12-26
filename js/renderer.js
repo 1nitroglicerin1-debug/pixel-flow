@@ -573,11 +573,49 @@ export class Renderer{
   this.canvas=canvas
   ctx=canvas.getContext('2d',{alpha:false})
   this.fx=[]
+  this.budget=0
+  this.auto=0
+  this.cap=1
+  this.frameAvg=16.7
+   this.nextCheck=0
+ }
+ // Full-resolution Retina buffers cost more than they show on a phone: the
+ // board is a flat cartoon, so a pixel budget keeps the frame rate instead.
+ pick(w,h){
+  const native=Math.min(devicePixelRatio||1,2)
+  if(!this.budget){
+   const coarse=typeof matchMedia==='function' && matchMedia('(pointer:coarse)').matches
+   const cores=navigator.hardwareConcurrency||4,mem=navigator.deviceMemory||4
+   this.budget=!coarse?Infinity:cores>=8 && mem>=6?1.15e6:cores>=6?.85e6:.5e6
+  }
+  this.cap=Math.max(1,Math.min(native,Math.sqrt(this.budget/Math.max(1,w*h))))
+  if(!this.auto)this.auto=this.cap
+  this.auto=Math.min(this.auto,this.cap)
+  return Math.round(this.auto*100)/100
+ }
+  // Measured frame gap. Slow hardware steps the buffer down once per window.
+  sampleFrame(ms){
+   if(ms<4 || ms>400)return
+   this.frameAvg+=(ms-this.frameAvg)*.08
+   if(this.nextCheck>0 && performance.now()<this.nextCheck)return
+   this.nextCheck=performance.now()+1500
+   const next=this.frameAvg>26?this.auto-.25:this.frameAvg<18.5?this.auto+.25:this.auto
+   this.setDpr(Math.max(1,Math.min(this.cap,next)))
+  }
+ setDpr(value){
+  const d=Math.round(value*100)/100
+  if(d===this.auto)return
+  this.auto=d
+  const keep=this.dpr
+  this.dpr=null
+  this.resize()
+  if(this.dpr===null)this.dpr=keep
  }
  resize(){
-  const c=this.canvas,d=Math.min(devicePixelRatio,2)
-  const {width:w,height:h}=c.getBoundingClientRect()
-  if(!w || !h || (w===this.w && h===this.h && d===this.dpr))return
+  const c=this.canvas,{width:w,height:h}=c.getBoundingClientRect()
+  if(!w || !h)return
+  const d=this.pick(w,h)
+  if(w===this.w && h===this.h && d===this.dpr)return
   this.w=w;this.h=h;this.dpr=d
   c.width=Math.round(w*d);c.height=Math.round(h*d)
   ctx.setTransform(c.width/w,0,0,c.height/h,0,0)
