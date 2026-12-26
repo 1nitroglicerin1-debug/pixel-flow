@@ -31,6 +31,11 @@ body{
  height:100dvh;
  /* Keep the canvas and its touch coordinates inside the visible safe area. */
  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);
- padding-bottom:env(safe-area-inset-bottom,0px);
+ /* Extra room under the booster row so the gesture bar never covers it on phones. */
+ --pf-safe-bottom:env(safe-area-inset-bottom,0px);
+ padding-bottom:var(--pf-safe-bottom);
+}
+@media (max-width:768px){
+ body{padding-bottom:calc(var(--pf-safe-bottom) + 10px)}
 }
 canvas{overscroll-behavior:none;touch-action:none;display:block;width:100%;height:100%}

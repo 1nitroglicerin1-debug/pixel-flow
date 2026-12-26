@@ -12,11 +12,23 @@ export function getMutedSprite(key){
  canvas.width=image.naturalWidth
  canvas.height=image.naturalHeight
  const ctx=canvas.getContext('2d')
- ctx.drawImage(image,0,0)
- // Mix in cool grey without changing the original alpha at the edges.
+ // Deepen and cool the artwork instead of bleaching it. The old 42% grey
+ // wash collapsed cyan, white and yellow into the same mud, so the next two
+ // moves could not be read. Lower the brightness, tint toward slate, then
+ // push the surviving hue back out: rear rows recede but stay nameable.
+ if(typeof ctx.filter==='string'){
+  try{
+   ctx.filter='saturate(1.55) brightness(.84) contrast(.94)'
+   ctx.drawImage(image,0,0)
+   ctx.filter='none'
+  }catch{
+   ctx.filter='none'
+  }
+ }
  ctx.globalCompositeOperation='source-atop'
- ctx.fillStyle='rgba(48,61,80,.42)'
+ ctx.fillStyle='rgba(56,70,98,.20)'
  ctx.fillRect(0,0,canvas.width,canvas.height)
+ ctx.globalCompositeOperation='source-over'
  mutedSprites.set(key,canvas)
  return canvas
 }

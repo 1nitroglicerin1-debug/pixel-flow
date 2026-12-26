@@ -353,8 +353,15 @@ export class UI{
    const a=wide?54:40
    const headerKey=landscape?key:portraitKey
    const mw=wide?168:a,mx=wide?right-30:step*1.55-mw/2
+   // One fixed order on every screen: Map, Sound, Restart. Each key gets its
+   // own slot so neighbours can never swap places between layouts.
+   const slotsX=name=>{
+    const i=headerButtons.indexOf(name)
+    if(wide)return i===0?mx+a/2-step:right+sw-27-(2-i)*step
+    return i===0?step*.55:W-step*(2.55-i)
+   }
    headerButtons.forEach((name,i)=>{
-    const x=i===0?(wide?mx+a/2-step:step*.55):wide?right+sw-27-(2-i)*step:W-step*(2.55-i)
+    const x=slotsX(name)
     press(x,ty,this.squeeze(name,t),()=>{
      headerKey(x-a/2,ty-a/2,a,a,blue,a*.31,hudFrame)
      icon(name,x,ty,a*.62,!progress.sound)
@@ -532,59 +539,71 @@ export class UI{
      aim=lanes.find(q=>q[0] && open.has(q[0].c))?.[0].uid
     }
    }
-   lanes.forEach((q,i)=>{
-    const x=px+inset+(i+.5)*fw,lane=x-fw/2+4
-    box(lane,start,fw-8,end-start,12,'#222d43','#ffca87',2)
-    box(lane+1,start+2,fw-10,end-start-3,11,gradient(start,end-start,'#35445e','#485872','#35445e'))
-    if(q.length)box(lane+1,start+2,fw-10,head-3,10,gradient(start,head,'#455a77','#667e98','#465975'),'#adc6db',1.3)
-    for(let j=2;j<visible;j++){
-     const y=start+head+(j-1)*back
-     poly([lane+9,y,lane+fw-17,y],null,'#1d293c99',1.6)
-     poly([lane+9,y+1.6,lane+fw-17,y+1.6],null,'#b4d7f055',1.4)
-    }
-    const offset=Math.min(this.offset?.[i]||0,Math.max(0,q.length-visible))
-    const more=q.length>visible
-    q.forEach((g,index)=>{
-     // Keep the playable head pinned while browsing deeper rows.
-     const j=index===0?0:index-offset,shown=index===0 || j>0 && j<visible
-     // cannon34 artwork is 1.16 times the nominal gun height.
-     const rear=index>0 && !e.magnet
-     const height=index===0?head:back
-     const y=index===0?start+head/2:start+head+(j-.5)*back
-     const depth=landscape?(rear?.82:1):j===2?.78:j===1?.88:1
-     const a=Math.min((fw-8)*.81,height*.82)*depth
-     const pulse=this.r.linkPulse(g.linkId)
-     const cx=x+(pulse?Math.sin(pulse.age*77)*4*(1-pulse.age/.46):0)
-     if(g.linkId){
-      if(!links.has(g.linkId))links.set(g.linkId,[])
-      const points=links.get(g.linkId)
-      const direction=points.length?-1:1
-      points.push({x:cx+direction*a*.41,a,seam:x+direction*fw/2,above:j<=0,
-       y:shown?y+a*.14:j<=0?start+7:end-extra-7,visible:shown})
+    lanes.forEach((q,i)=>{
+     const x=px+inset+(i+.5)*fw,lane=x-fw/2+4
+     box(lane,start,fw-8,end-start,12,'#1b2434','#ffca87',2)
+     box(lane+1,start+2,fw-10,end-start-3,11,gradient(start,end-start,'#2b3a51','#3d4d68','#2b3a51'))
+     // Slate socket under the active head keeps reds, pinks and whites off
+     // the warm wood and off the bronze behind them.
+     if(q.length){
+      box(lane+1,start+2,fw-10,head-3,10,gradient(start,head,'#3a4c66','#5c7590','#3a4c66'),'#cfe2f3',1.4)
+      box(lane+5,start+head*.30,fw-18,head*.50,8,'#0e1726',0,'#ffffff26',1)
      }
-     if(!shown)return
-     const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
-     const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
-     this.turret(e,g,x,y,a,t,fw,height,enabled,cx-x,enabled && (full || blocked),rear)
-     if(g.uid===aim){
-      const direction=i===0?-1:1
-      guideArrow(x-direction*(fw/2-9),y+a*.12,t,direction)
+     for(let j=2;j<visible;j++){
+      const y=start+head+(j-1)*back
+      poly([lane+9,y,lane+fw-17,y],null,'#16202ecc',1.6)
+      poly([lane+9,y+1.6,lane+fw-17,y+1.6],null,'#b4d7f04d',1.4)
+     }
+     const offset=Math.min(this.offset?.[i]||0,Math.max(0,q.length-visible))
+     const more=q.length>visible
+     q.forEach((g,index)=>{
+      // Keep the playable head pinned while browsing deeper rows.
+      const j=index===0?0:index-offset,shown=index===0 || j>0 && j<visible
+      // cannon34 artwork is 1.16 times the nominal gun height.
+      const rear=index>0 && !e.magnet
+      const height=index===0?head:back
+      const y=index===0?start+head/2:start+head+(j-.5)*back
+      const depth=landscape?(rear?.82:1):j===2?.78:j===1?.88:1
+      const a=Math.min((fw-8)*.81,height*.82)*depth
+      const pulse=this.r.linkPulse(g.linkId)
+      const cx=x+(pulse?Math.sin(pulse.age*77)*4*(1-pulse.age/.46):0)
+      if(g.linkId){
+       if(!links.has(g.linkId))links.set(g.linkId,{points:[],state:'waiting'})
+       const link=links.get(g.linkId)
+       const points=link.points
+       const direction=points.length?-1:1
+       points.push({x:cx+direction*a*.41,a,seam:x+direction*fw/2,above:j<=0,
+        y:shown?y+a*.14:j<=0?start+7:end-extra-7,visible:shown})
+      }
+      if(!shown)return
+      const enabled=(index===0 || e.magnet) && !(g.lock>e.s.removed)
+      const blocked=g.linkId && !e.magnet && (!pair(e.s,g) || e.occupancy+2>e.limit)
+      this.turret(e,g,x,y,a,t,fw,height,enabled,cx-x,enabled && (full || blocked),rear)
+      if(g.uid===aim){
+       const direction=i===0?-1:1
+       guideArrow(x-direction*(fw/2-9),y+a*.12,t,direction)
+      }
+     })
+     if(more){
+      // Reserve the entire tap area below the gun rows, including in magnet mode.
+      const y=end-pill/2,width=Math.min(58,fw-10),hit=Math.min(70,fw-2)
+      const ph=wide?26:28
+      box(x-width/2,y-ph/2+2,width,ph,12,'#b7672c')
+      box(x-width/2,y-ph/2,width,ph,12,e.magnet?'#ed375c':gradient(y-ph/2,ph,'#fff9e6','#ffe2b7'),'#995527',1.5)
+      const remaining=q.length-visible-offset
+      if(remaining)label('+'+remaining,x-8,y,14,e.magnet?'white':'#8c441e')
+      const dx=remaining?x+14:x,d=remaining?1:-1
+      poly([dx-4,y-2*d,dx,y+2.5*d,dx+4,y-2*d],null,e.magnet?'white':'#8c441e',2.5)
+      this.add('scroll',x-hit/2,y-pill/2,hit,pill,{i,pages:q.length-visible+1})
      }
     })
-    if(more){
-     // Reserve the entire tap area below the gun rows, including in magnet mode.
-     const y=end-pill/2,width=Math.min(58,fw-10),hit=Math.min(70,fw-2)
-     const ph=wide?26:28
-     box(x-width/2,y-ph/2+2,width,ph,12,'#b7672c')
-     box(x-width/2,y-ph/2,width,ph,12,e.magnet?'#ed375c':gradient(y-ph/2,ph,'#fff9e6','#ffe2b7'),'#995527',1.5)
-     const remaining=q.length-visible-offset
-     if(remaining)label('+'+remaining,x-8,y,14,e.magnet?'white':'#8c441e')
-     const dx=remaining?x+14:x,d=remaining?1:-1
-     poly([dx-4,y-2*d,dx,y+2.5*d,dx+4,y-2*d],null,e.magnet?'white':'#8c441e',2.5)
-     this.add('scroll',x-hit/2,y-pill/2,hit,pill,{i,pages:q.length-visible+1})
-    }
-   })
-   if(links.size)this.r.links(links)
+    // Resolve each chain's state once from the live board: polished gold only
+    // when both partners sit in the first row and the pair can fire now.
+     if(links.size)for(const [id,link] of links){
+      const both=e.s.lanes.map(q=>q[0]).filter(g=>g?.linkId===id)
+      link.state=!e.magnet && both.length===2 && both.every(g=>!(g.lock>e.s.removed)) ? 'ready' : 'waiting'
+     }
+    if(links.size)this.r.links(links)
    const panelY=wide?top+271:155
    if(landscape){
     wood(left,panelY,sw,wide?252:H-panelY-10)
@@ -598,30 +617,40 @@ export class UI{
     const enabled=!(i===1 && e.s.capacity>slots || i>=2 && !lanes.some(q=>q.length))
     const color=boosterColors[i]
     ctx.globalAlpha=enabled?1:.55
-    press(x+bw/2,y+bh/2,this.squeeze(name,t),()=>{
-     const back=bitmap('key-'+name,bw+6,bh+20,textScale,()=>{
-      key(-bw/2,-bh/2,bw,bh,color,wide?19:13,hudFrame)
-      const size=wide?16:compact?14:12
-      const border=i?color[2]:'#783409'
-      if(!i){
-       const r=bh*.3
-       oval(0,-bh*.14,r,r,gradient(-bh*.44,2*r,'#81401e','#bc5d19'),'#ffeb99',1.4)
-      }
-      // Keep at least the bevel and outline clear as label fits the localized text.
-      const padding=Math.max(6,bh*.09)
-      label(L[name],0,bh*.265,size,'#fff',i?2:3,'center',border,bw-2*padding)
-     },L[name]+document.fonts.status)
-     ctx.drawImage(back,x-3,y-10,bw+6,bh+20)
-     const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
-     icon(name,x+bw/2,y+bh*.36,bh*(i===0?.68:.62),false,pulse)
-     const badgeX=x+bw-5,badgeY=y+5
-     if(progress.charges[name]){
-      const r=wide?13:9
-      oval(badgeX,badgeY+1,r,r,'#ba6d21',hudRim,1)
-      oval(badgeX,badgeY,r,r,gradient(badgeY-r,r*2,'#fffef0','#ffe191'),'#e79732',1)
-      label(progress.charges[name],badgeX,badgeY,wide?16:13,ink)
-     }else video(badgeX,badgeY,wide?25:20)
-    })
+     press(x+bw/2,y+bh/2,this.squeeze(name,t),()=>{
+      const back=bitmap('key-'+name,bw+6,bh+20,textScale,()=>{
+       key(-bw/2,-bh/2,bw,bh,color,wide?19:13,hudFrame)
+       const border=i?color[2]:'#5a2405'
+       if(!i){
+        // Yellow key needs its own dark slate plate: the bulb and the caption
+        // sat directly on amber and washed out on phones.
+        const r=bh*.3
+        oval(0,-bh*.16,r*1.14,r*1.14,gradient(-bh*.46,2*r*1.14,'#20304a','#3a4f70'),'#0b1526',1.8)
+        const pad=Math.max(5,bh*.06)
+        box(-bw/2+pad,bh*.055,bw-2*pad,bh*.44,7,'#22344f','#0b1526',1.6)
+       }
+       // Keep at least the bevel and outline clear as label fits the localized text.
+       const padding=Math.max(6,bh*.09)
+       const text=L[name]
+       // Long localizations ("Перемешать", "Karıştır") shrink instead of clipping
+       // the bevel, so the label never rides over the key edge.
+       const room=bw-2*padding
+       ctx.font='900 '+(wide?16:compact?14:12)+'px Nunito,Rubik,"Trebuchet MS",system-ui,sans-serif'
+       const need=ctx.measureText(text).width
+       const size=need>room ? (wide?16:compact?14:12)*room/need : (wide?16:compact?14:12)
+       label(text,0,bh*.265,Math.max(9,size),'#fff',i?2:3,'center',border,room)
+      },L[name]+document.fonts.status)
+      ctx.drawImage(back,x-3,y-10,bw+6,bh+20)
+      const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
+      icon(name,x+bw/2,y+bh*.36,bh*(i===0?.68:.62),false,pulse)
+      const badgeX=x+bw-5,badgeY=y+5
+      if(progress.charges[name]){
+       const r=wide?13:9
+       oval(badgeX,badgeY+1,r,r,'#ba6d21',hudRim,1)
+       oval(badgeX,badgeY,r,r,gradient(badgeY-r,r*2,'#fffef0','#ffe191'),'#e79732',1)
+       label(progress.charges[name],badgeX,badgeY,wide?16:13,ink)
+      }else video(badgeX,badgeY,wide?25:20)
+     })
     ctx.globalAlpha=1
     if(enabled)this.add(name,x,y,bw,bh+4)
    })
@@ -653,14 +682,18 @@ export class UI{
   // The engine also precomputes an opening move for the tutorial.
   const hint=this.hintRequested && e.hint!=null &&
    (g.uid===e.hint || g.linkId && pair(e.s,g)?.some(p=>p.uid===e.hint))
+  // Only an explicit hint or the magnet spotlight may light a gun. A ready
+  // head used to glow on its own, which read as "tap me" on every frame.
   if(!locked && !muted && (hint || e.magnet)){
    const r=a*(1.06+.05*Math.sin(t*6))
    local(x,y,r,()=>oval(0,0,1,1,glow(0,0,1,'#fff67a','#ffbe1300')))
    oval(x,y,a*.59,a*.59,glow(x,y,a*.6,'#ffd322','#ffde57bc'),'#fff5b1',1.8)
    for(const d of [-1,1])spark(x+a*d*.5,y-a*.43,5+2*Math.sin(t*5+d),'#fffbc8')
   }
-  if(enabled && !muted && g.uid===this.hover){y-=1;a*=1.04}
-  press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,g,undefined,{muted,locked,rear}))
+   if(enabled && !muted && g.uid===this.hover){y-=1;a*=1.04}
+   // The first row keeps full colour; rear rows get the hue-preserving muted
+   // sprite inside gun(), so the playable head stays clearly crisper.
+   press(x,y,this.squeeze('launch',t,g.uid),()=>gun(x,y,a,g,undefined,{muted,locked,rear}))
   if(locked){
    lock(x+a*.05,y-a*.21,a*.5)
    label(g.lock-e.s.removed,x+a*.05,y+a*.2,a*.4,'#fff6bb',2.2,'center','#50352e')

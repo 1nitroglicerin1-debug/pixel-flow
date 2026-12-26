@@ -1,4 +1,4 @@
-import {palette} from './config.js'
+﻿import {palette} from './config.js'
 import {sprites,getMutedSprite} from './assets.js'
 export let ctx
 export const ink='#602f1c'
@@ -142,11 +142,13 @@ function ammoLabel(g,x,y,font,muted=false){
 export function gun(x,y,size,g,angle,{muted,locked,rear}={}){
  const top=angle!==undefined
  const key=top?'cannontop_'+g.c:'cannon34_'+(locked || g.hidden?'hidden':g.c)
- const image=muted?getMutedSprite(key):sprites.get(key)
+ // Rear rows reuse the same hue-preserving muted plate as the parking lot, so
+ // the playable head keeps full saturation and the deeper rows stay nameable.
+ const image=muted || rear?getMutedSprite(key):sprites.get(key)
  if(!image){
   if(top)drawGun(x,y,size,g,angle)
   else local(x+.06*size,y+.035*size,1,()=>{
-   if(rear)ctx.globalAlpha*=.68
+   if(rear)ctx.globalAlpha*=.82
    drawGun(0,0,size,g,-1.02,0,locked)
   })
   return
@@ -168,9 +170,9 @@ export function gun(x,y,size,g,angle,{muted,locked,rear}={}){
    tx=-Math.sin(angle)*offset
    ty=Math.cos(angle)*offset
   }else{
-   // Dim the artwork but keep ammo legible on the smaller back rows.
+   // Rear artwork is already muted; a light alpha dip is enough to recede.
    const alpha=ctx.globalAlpha
-   if(rear)ctx.globalAlpha*=.68
+   if(rear)ctx.globalAlpha*=.9
    ctx.drawImage(image,-d/2,-d/2,d,d)
    ctx.globalAlpha=alpha
   }
@@ -224,7 +226,200 @@ function drawGun(x,y,size,g,angle,carriage=angle,locked=false){
   })
  })
 }
-// Zenith, horizon, lower sky, two layers of distant landscape.
+// ---------------------------------------------------------------- chain links
+// A linked pair is joined by a stamped metal chain. Each link is a cached
+// bitmap (64x36 class), so the hot rAF loop only issues drawImage calls and
+// allocates nothing. No shadowBlur anywhere: depth comes from a second pass
+// shifted by (+1.5px, +2.5px) in translucent umber.
+const chainSprites=new Map()
+const chainPalette={
+ ready:{top:'#fff3b0',mid:'#f5b935',low:'#b56812',edge:'#381d0a'},
+ waiting:{top:'#cfa264',mid:'#8f5f28',low:'#563514',edge:'#2a1507'}
+}
+const CHAIN_W=64,CHAIN_H=36
+
+// Three stamps per state, built once and reused every frame. The sampler gets
+// a ready-made object, so the rAF loop performs no lookups or allocations.
+const chainSets={}
+function chainSet(state){
+ const cached=chainSets[state]
+ if(cached)return cached
+ return chainSets[state]={oval:chainStamp('oval',state),pin:chainStamp('pin',state),shackle:chainStamp('shackle',state)}
+}
+function chainStamp(kind,state){
+ const key=kind+':'+state
+ const cached=chainSprites.get(key)
+ if(cached)return cached
+ const p=chainPalette[state] || chainPalette.waiting
+ const w=kind==='pin'?CHAIN_W*.44:CHAIN_W,h=CHAIN_H
+ const c=document.createElement('canvas')
+ c.width=Math.ceil(w*3);c.height=Math.ceil(h*3)
+ const g=c.getContext('2d')
+ g.setTransform(c.width/w,0,0,c.height/h,w/2,h/2)
+ g.lineJoin=g.lineCap='round'
+
+ // Shape of the opening: every plate has a real hole, so the metal reads
+ // as a cast link with thickness instead of a flat blob.
+ const ring=kind==='pin'?[-7,-12,14,24,6]:kind==='shackle'?[-6,-5,12,10,5]:[-15,-6,30,12,6]
+ const outer=kind==='pin'?[-9,-14,18,28,7]:kind==='shackle'?[-16,-15,32,30,12]:[-27,-14,54,28,13]
+
+ // 1) hard shadow pass, offset only
+ g.save()
+ g.translate(1.5,2.5)
+ g.globalAlpha=.42
+ g.fillStyle='#1c0e06'
+ g.beginPath()
+ g.roundRect(outer[0],outer[1],outer[2],outer[3],outer[4])
+ g.fill()
+ g.globalCompositeOperation='destination-out'
+ g.beginPath()
+ g.roundRect(ring[0],ring[1],ring[2],ring[3],ring[4])
+ g.fill()
+ g.restore()
+
+ // 2) shaded body
+ const grad=g.createLinearGradient(0,-16,0,16)
+ grad.addColorStop(0,p.top);grad.addColorStop(.5,p.mid);grad.addColorStop(1,p.low)
+ g.beginPath()
+ g.roundRect(outer[0],outer[1],outer[2],outer[3],outer[4])
+ g.fillStyle=grad
+ g.fill()
+
+ // 3) rolled rim
+ g.lineWidth=4.5;g.strokeStyle=p.edge
+ g.beginPath()
+ g.roundRect(outer[0]+1,outer[1]+1,outer[2]-2,outer[3]-2,outer[4]-1)
+ g.stroke()
+
+ // 4) punch the opening through both passes
+ g.globalCompositeOperation='destination-out'
+ g.beginPath()
+ g.roundRect(ring[0],ring[1],ring[2],ring[3],ring[4])
+ g.fill()
+ g.globalCompositeOperation='source-over'
+
+ // 5) inner wall of the opening + top glint of the polished face
+ g.lineWidth=3.4;g.strokeStyle=p.edge
+ g.beginPath()
+ g.roundRect(ring[0],ring[1],ring[2],ring[3],ring[4])
+ g.stroke()
+ g.beginPath()
+ if(kind==='pin'){g.moveTo(-4,-11);g.lineTo(4,-11)}
+ else if(kind==='shackle'){g.moveTo(-10,-11);g.quadraticCurveTo(0,-14,10,-11)}
+ else{g.moveTo(-20,-10);g.quadraticCurveTo(0,-13,20,-10)}
+ g.lineWidth=2.8;g.strokeStyle=kind==='pin'?p.top:'#ffffff';g.globalAlpha=.72;g.stroke();g.globalAlpha=1
+
+ chainSprites.set(key,c)
+ return c
+}
+
+// Sample a polyline at even steps and stamp alternating links along it.
+function chainPath(pts,spacing,sprites,sx,sy,scale){
+ let acc=0,index=0
+ for(let i=1;i<pts.length;i++){
+  const ax=pts[i-1][0],ay=pts[i-1][1],bx=pts[i][0],by=pts[i][1]
+  const len=Math.hypot(bx-ax,by-ay)
+  if(len<.001)continue
+  let dist=acc
+  while(dist<len){
+   const t=dist/len
+   const px=ax+(bx-ax)*t,py=ay+(by-ay)*t
+   const angle=Math.atan2(by-ay,bx-ax)
+   const sprite=index%2?sprites.pin:sprites.oval
+   const w=sprite.width/3*(sprite===sprites.oval?1:.86)*scale
+   const h=sprite.height/3*(sprite===sprites.oval?1:.86)*scale
+   ctx.save()
+   ctx.translate(sx+px,sy+py)
+   ctx.rotate(sprite===sprites.oval?angle:angle*1.58)
+   ctx.drawImage(sprite,-w/2,-h/2,w,h)
+   ctx.restore()
+   dist+=spacing
+   index++
+  }
+  acc=dist-len
+ }
+ return index
+}
+
+// One link line from lug to lug. Same row: a shallow sagging arc. Different
+// rows: a route out through the lane gutter with rounded turns. When the
+// partner is still hidden deeper in the queue only a 3-link stub is drawn
+// downward and clipped at the queue edge, so it never crosses the plate.
+function chainLink(link){
+ const [a,b]=link.points
+ if(!a || !b || !a.visible && !b.visible)return
+ const state=link.state==='ready'?'ready':'waiting'
+ const sprites=chainSet(state)
+ const scale=Math.max(.62,Math.min(1.12,a.a/44))
+ const spacing=Math.max(12,a.a*.30)
+ const pulse=link.pulse?1+.1*Math.min(1,Math.max(0,1-link.pulse.age/.46)):1
+ const head=a.visible?a:b,tail=a.visible?b:a
+ const pts=[]
+ const push=(x,y)=>pts.push([x,y])
+  if(!head.visible || !tail.visible){
+   // Hidden partner sits behind the queue edge: draw a 2-3 link stub heading
+   // toward that edge and clip it at the head's own row so nothing leaks over
+   // the wood plate or the scroll pill.
+   const down=tail.y>=head.y
+   const endY=head.y+(down?1:-1)*spacing*2.6
+   push(head.x,head.y)
+   push((head.x+head.seam)/2,head.y+(endY-head.y)*.5)
+   push(head.seam,endY)
+   const x0=Math.min(head.x,head.seam)-a*.7,x1=Math.max(head.x,head.seam)+a*.7
+   const y0=Math.min(head.y,endY)-a*.6,y1=Math.max(head.y,endY)+a*.6
+   ctx.save()
+   ctx.beginPath()
+   ctx.rect(x0,y0,x1-x0,y1-y0)
+   ctx.clip()
+   chainPath(pts,spacing,sprites,0,0,scale*pulse)
+   const s=Math.max(.56,Math.min(1.05,head.a/44))*pulse
+   const w=sprites.shackle.width/3*s,h=sprites.shackle.height/3*s
+   ctx.save()
+   ctx.translate(head.x,head.y+head.a*.43)
+   ctx.rotate(-.3)
+   ctx.drawImage(sprites.shackle,-w/2,-h/2,w,h)
+   ctx.restore()
+   ctx.restore()
+   return
+  }
+ const deep=Math.abs(tail.y-head.y)>Math.min(head.a,tail.a)*.9
+ push(head.x,head.y)
+ if(deep){
+  // Rounded detour: out to the gutter, turn, run down, turn back in.
+  const from=head.seam,to=tail.seam
+  const y0=head.y,y1=tail.y
+  const bend=Math.min(12,Math.abs(y1-y0)*.32)
+  const turn=Math.min(13,Math.abs(to-from)*.45)
+  const d=Math.sign(to-from)||1
+  push(from-d*turn*.15,y0+bend*.25)
+  push(from+d*turn*.55,y0+bend)
+  push(to-d*turn*.55,y1-bend)
+  push(to+d*turn*.15,y1-bend*.25)
+ }else{
+  // Shallow sag: interior samples bow downward a few units.
+  const sag=Math.min(8,Math.abs(tail.x-head.x)*.11)
+  for(let i=1;i<5;i++){
+   const t=i/5
+   push(head.x+(tail.x-head.x)*t,head.y+(tail.y-head.y)*t+Math.sin(t*Math.PI)*sag)
+  }
+ }
+ push(tail.x,tail.y)
+ chainPath(pts,spacing,sprites,0,0,scale*pulse)
+ // Cast mounting lugs sit in the lower zone of the carriage, clear of the
+ // ammo number above and the padlock drawn beside the gun.
+ const lugs=[a,b]
+ for(const p of lugs){
+  if(!p.visible)continue
+  const s=Math.max(.56,Math.min(1.05,p.a/44))*pulse
+  const w=sprites.shackle.width/3*s,h=sprites.shackle.height/3*s
+  ctx.save()
+  ctx.translate(p.x,p.y+p.a*.43)
+  ctx.rotate(-.3)
+  ctx.drawImage(sprites.shackle,-w/2,-h/2,w,h)
+  ctx.restore()
+ }
+}
+
 const skies=[
  ['#2388e5','#76bedf','#f9e0a6','#ffe9ae','#ffdc90'],
  ['#e5466d','#ffbc8f','#fff2c0','#ffbe82','#ff9576'],
@@ -444,39 +639,8 @@ export class Renderer{
   return id && this.fx.findLast(f=>f.type==='blocked' && f.linkId===id)
  }
  links(points){
-  for(const [id,[a,b]] of points){
-   if(!b || !a.visible && !b.visible)continue
-   const pulse=this.linkPulse(id)
-   // Route long links along the divider, clear of the numbers in either lane.
-   const light=pulse?'#ffffce':'#ffdf76'
-   const edge='#59280f'
-   const line=[a.visible?a.x:a.seam,a.y]
-   if(Math.abs(b.y-a.y)>Math.min(a.a,b.a)){
-    const bend=Math.sign(b.y-a.y)*8
-    if(a.visible)line.push(a.seam,a.y+bend)
-    if(b.visible)line.push(b.seam,b.y-bend)
-   }
-   line.push(b.visible?b.x:b.seam,b.y)
-   ctx.save()
-   const width=pulse?5+Math.sin(pulse.age*36):4
-   poly(line,null,edge,width+2.6)
-   poly(line,null,'#c67a21',width)
-   poly(line,null,light,width*.48)
-   for(const p of [a,b]){
-    if(!p.visible){
-     const d=p.above?-1:1
-     const tip=[p.seam-4,p.y-3*d,p.seam,p.y+d,p.seam+4,p.y-3*d]
-     poly(tip,null,edge,5)
-     poly(tip,null,light,2.5)
-     continue
-    }
-    local(p.x,p.y,Math.min(1,p.a/47),()=>{
-     oval(0,0,7,6,edge,edge,6)
-     oval(0,0,7,6,null,gradient(-7,14,'#fffaaf',light,'#d77916'),3.5)
-     oval(-2,-5,2.4,1,'#fffce2')
-    },-.35)
-   }
-   ctx.restore()
+  for(const [id,link] of points){
+   chainLink({points:link.points,state:link.state,pulse:this.linkPulse(id)})
   }
  }
  tiles(cells,n,transform,inset){
