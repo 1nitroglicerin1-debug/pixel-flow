@@ -769,17 +769,18 @@ export class UI{
    panel(x-158,y-half,316,2*half)
    const wave=e.level.wave
    const title=wave?L.waveWin(wave):e.level.id===levels.length-1?L.done:L.win
-   label(win?title:L.lost,x,y-(short?126:143),win && title.length<13?31:23,win?'#a95614':ink,0,'center',ink,294)
+   const loss=e.s.park.length<e.s.capacity?'Нет доступных ходов':L.lost
+   label(win?title:loss,x,y-(short?126:143),win && title.length<13?31:23,win?'#a95614':ink,0,'center',ink,294)
    if(!win){
     const a=short?70:88
     preview(e.level,x-a/2,y-a-23,a)
-    if(!wave || !e.clearedSlots){
+    if(e.canRescue){
      key(x-143,y-6,286,49,green)
      video(x-121,y+18,24)
      const rescue=wave?L.saveWave:L.rescue,clear=wave?L.clearWave:L.clear
      label(e.s.capacity===slots?rescue:clear,x+14,y+18,16,'white',3,'center','#146446',235)
      this.add('rescue',x-143,y-6,286,53)
-    }else label(L.best(progress.endlessBestWave),x,y+18,18,ink)
+    }else if(wave)label(L.best(progress.endlessBestWave),x,y+18,18,ink)
     key(x-123,y+57,246,44)
     label(wave?L.restartRun:L.reset,x,y+79,wave?15:18)
     this.add(wave?'restartRun':'reset',x-123,y+57,246,48)

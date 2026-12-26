@@ -1,5 +1,5 @@
 import {beltLimit,spacing,slots} from './config.js'
-import {initial,steps,fire,dead,exposed,solve,ray,locked,pair,lapFrames,gapFrames} from './solver.js'
+import {initial,steps,fire,dead,exposed,solve,target,locked,pair,lapFrames,gapFrames} from './solver.js'
 
 export class Engine{
  constructor(level,emit=()=>{}){
@@ -98,19 +98,29 @@ export class Engine{
    }
   }
  }
+ hasMagnetTarget(){
+  return this.s.lanes.some(q=>q.some(g=>!locked(this.s,g)))
+ }
+ get canRescue(){
+  if(this.status!=='lost' || this.level.wave && this.clearedSlots)return false
+  // Don't offer a rewarded retry if even a magnet cannot reach an unlocked gun.
+  return !!this.overflow || this.hasMagnetTarget()
+ }
  rescue(){
-  if(this.status!=='lost' || this.level.wave && this.clearedSlots)return
+  if(!this.canRescue)return
   const s=this.s
   if(s.capacity===slots)s.capacity++
   else{
    this.clearedSlots=true
-   const edge=[s.park.shift(),s.park.pop()]
+   const edge=[s.park.shift(),s.park.pop()].filter(Boolean)
    const queues=[...s.lanes].sort((a,b)=>a.length-b.length)
    edge.forEach((g,i)=>queues[i].unshift({...g,pos:0,recoil:0}))
   }
   if(this.overflow)s.park.push(this.overflow)
   this.overflow=null
-  s.grace=true
+  s.grace=s.park.length===s.capacity
+  // Extra space alone cannot free a queue trapped behind locks and links.
+  if(!this.occupancy && dead(s))this.magnet=this.hasMagnetTarget()
   this.status='play'
   this.emit('park')
   if(s.park.length===s.capacity-1)this.emit('warn')
@@ -143,7 +153,6 @@ export class Engine{
     g.recoil=1
     if(!s.cells[i]){
      this.count--
-     s.removed++
      for(const q of s.lanes)for(const item of q)if(item.lock===s.removed){
       item.flash=.6
       this.emit('unlock',item)
@@ -173,7 +182,7 @@ export class Engine{
    this.send(gun)
   }
   if(!this.occupancy){
-   if(dead(s))return this.finish('lost')
+   if(dead(s) && !(this.magnet && this.hasMagnetTarget()))return this.finish('lost')
    if(this.pending){
     const message=this.boost('hint')
     if(message)this.emit(message)
@@ -181,7 +190,6 @@ export class Engine{
   }
  }
  target(g){
-  const i=ray(this.s,Math.ceil(g.pos))
-  return this.s.cells[i]?.c===g.c?i:-1
+  return target(this.s,g,Math.ceil(g.pos))
  }
 }

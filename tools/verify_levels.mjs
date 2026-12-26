@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {levels} from '../js/levels.js'
 import {chapters,palette} from '../js/config.js'
-import {totals,initial,advance,choices,pair,gapFrames} from '../js/solver.js'
+import {totals,initial,advance,choices,pair,gapFrames,dead,exposed,locked} from '../js/solver.js'
 import {Engine} from '../js/engine.js'
 import {queueError} from './quality.mjs'
 import {spam,hits,SmartHumanBot} from './bots.mjs'
@@ -52,6 +52,36 @@ function boosters(l){
  assert.deepEqual(links(e.s),before)
  inventory(e)
 }
+// Explore distinct sequential launches until the last lock opens. advance() prunes
+// losing moves, so replay those in the engine to distinguish a trap from overflow.
+function checkLockTraps(level){
+ const start=initial(level),seen=new Set()
+ const threshold=Math.max(...start.lanes.flat().map(g=>g.lock))
+ function visit(s,path){
+  if(s.removed>=threshold)return
+  const key=[s.cells.map(b=>b?.hp||0).join(''),s.lanes.map(q=>q.length),
+   s.park.map(g=>g.uid+':'+g.ammo).sort()].join('|')
+  if(seen.has(key))return
+  seen.add(key)
+  const moves=choices(s)
+  if(s.park.length<s.capacity)assert(moves.length,'No moves on level '+(level.id+1)+' after '+path)
+  for(const g of moves){
+   if(g.linkId && pair(s,g)[0]!==g)continue
+   const next=advance(s,g.uid)
+   if(next){visit(next,[...path,g.uid]);continue}
+   const e=new Engine(level)
+   e.s=structuredClone(s)
+   e.count=e.s.cells.filter(Boolean).length
+   assert(e.launch(g.uid))
+   e.update(5)
+   assert.equal(e.status,'lost')
+   assert.equal(e.s.park.length,s.capacity,'Trapped on level '+(level.id+1)+' after '+[...path,g.uid])
+  }
+ }
+ visit(start,[])
+ return seen.size
+}
+let lockStates=0
 for(const [id,l] of levels.entries()){
  const {chapter,rows,armor}=l,n=rows.length,cfg=chapters[chapter],num=id+1
  const check=(min,max,value)=>assert(value>=min && value<=max,'level '+num+' out of range '+value)
@@ -82,6 +112,7 @@ for(const [id,l] of levels.entries()){
  if(num<41)assert.equal(pairs,0)
  else {check(1,2,pairs);boosters(l)}
  assert.equal(guns.some(g=>g.lock>0),num>=26)
+ lockStates+=checkLockTraps(l)
  assert.equal(queueError(l),null,'queue quality '+num)
  if(num===2)assert(s.lanes.some(q=>hits(s,q[0])===0))
  if(num===8)assert(s.lanes.some(q=>q[0].c==='G'))
@@ -96,6 +127,8 @@ for(const [id,l] of levels.entries()){
  const parked=state=>state.park.map(g=>[g.uid,g.ammo])
  const queues=state=>state.lanes.map(q=>q.map(g=>[g.uid,g.hidden,g.linkId]))
  for(const uid of proof.path){
+  const open=exposed(s)
+  for(const g of s.park)assert.equal(open.has(g.c),hits(s,g)>0,'live mismatch on level '+num)
   const g=choices(s).find(g=>g.uid===uid)
   assert(g)
   const group=pair(s,g)
@@ -150,6 +183,7 @@ for(const [id,l] of levels.entries()){
  stats[chapter].push({n,moves,peak,bots,human:human.status==='win',hidden})
  console.log(num,'PASS',moves,peak,human.status,bots.join('/'),'hidden',hidden)
 }
+console.log(lockStates,'distinct states before final unlock PASS')
 const early=stats[0].slice(2)
 const wins=[0,1,2].map(m=>early.filter(r=>r.bots[m]==='win').length)
 assert(wins.every(n=>n/early.length<=.15))
@@ -209,5 +243,78 @@ for(const [id,indices] of [[8,[0,0,0,0,2]],[8,[0,0,0,0,2,2]]]){
  assert.equal(e.s.park.at(-1).uid,overflow)
  if(expanded)assert(edge.every(g=>e.s.lanes.some(q=>q[0]?.uid===g.uid)))
  inventory(e)
+}
+// Reproduce both 3/4 positions on the original train. @12 and @19 show
+// 2 and 9 with a live cracked yellow tile, then 1 and 8 with no targets.
+{
+ const level={...levels[41],queue:levels[41].queue.slice()}
+ level.queue[2]='G3 B4~1 G4@19 G4 W3 R4 K3 K3 W4 K4 ?K4'
+ const events=[],e=new Engine(level,name=>events.push(name)),s=e.s
+ for(const uid of [0,0,1,2,2,23,24]){
+  assert(e.launch(uid))
+  e.update(5)
+ }
+ assert.equal(s.removed,10)
+ assert.equal(s.park.length,3)
+ assert(s.cells[110].armor && s.cells[110].hp===1)
+ assert.deepEqual(s.lanes.flat().filter(g=>locked(s,g)).map(g=>g.lock-s.removed),[2,9])
+ assert(!pair(s,s.lanes[0][0]))
+ assert.deepEqual(choices(s).map(g=>g.uid),[34])
+ assert(!dead(s) && !e.launch(1) && !e.launch(24))
+ assert(e.launch(34))
+ e.update(5)
+ assert.equal(s.removed,11)
+ assert.equal(s.park.length,3)
+ assert.deepEqual(s.park.map(g=>g.c+g.ammo),['B3','B4','Y2'])
+ assert(!s.cells[110] && s.park.every(g=>!hits(s,g)))
+ assert.deepEqual(choices(s),[])
+ assert(dead(s) && dead({...s,grace:true}))
+ assert.equal(e.status,'lost')
+ assert.equal(events.filter(n=>n==='lost').length,1)
+ inventory(e)
+ assert(e.canRescue)
+ e.rescue()
+ e.update(1)
+ assert(e.magnet && e.status==='play' && !e.launch(11))
+ assert(e.launch(3))
+ inventory(e)
+}
+// With every head locked, a magnet is useful only if it can actually select a gun.
+{
+ const e=new Engine({...levels[41],rows:['RRRRR','R...R','RBBBR','R...R','RRRRR'],armor:[],
+  queue:['B1 R4@2','B1 R4@9','B1 R4@2','R4@9']})
+ for(const uid of [0,2,4]){
+  assert(e.launch(uid))
+  e.update(5)
+ }
+ inventory(e)
+ assert.equal(e.s.park.length,3)
+ assert.equal(e.status,'lost')
+ assert(!e.canRescue)
+ e.rescue()
+ assert.equal(e.s.capacity,4)
+ assert.equal(e.status,'lost')
+}
+// The first gun cracks armour and bursts before its reserved partner launches.
+{
+ const events=[],level={...levels[41],rows:['RB','..'],armor:[0],queue:['R1~1','R1~1','B1@1']}
+ const e=new Engine(level,name=>events.push(name)),s=e.s,next=advance(s,0)
+ assert(e.launch(1))
+ e.update(1/60)
+ assert(e.active.length && dead(s) && e.status==='play')
+ assert.equal(e.target(e.active[0]),0)
+ assert(exposed(s).has('R'))
+ e.update((gapFrames-2)/60)
+ assert(!e.active.length && e.reserved && dead(s))
+ assert.equal(e.status,'play')
+ assert.equal(s.removed,0)
+ assert(locked(s,s.lanes[2][0]) && exposed(s).has('R'))
+ e.update(5)
+ assert.deepEqual(events.filter(n=>['crack','pop','unlock'].includes(n)),['crack','unlock','pop'])
+ assert.equal(s.removed,1)
+ assert.equal(s.removed,next.removed)
+ assert(!dead(s) && e.launch(2))
+ e.update(5)
+ assert.equal(e.status,'win')
 }
 console.log('70/70 PASS')

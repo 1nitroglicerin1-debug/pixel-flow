@@ -19,11 +19,20 @@ export function ray({n,cells},step){
  for(let j=0;j<n;j++,i+=d)if(cells[i])return i
  return -1
 }
+export function target(board,g,step){
+ const i=ray(board,step)
+ return g.ammo>0 && board.cells[i]?.c===g.c?i:-1
+}
 export function fire(board,g,step){
- const i=ray(board,step), b=board.cells[i]
- if(!b || b.c!==g.c || !g.ammo)return -1
+ const i=target(board,g,step)
+ if(i<0)return -1
+ const b=board.cells[i]
  g.ammo--
- board.cells[i]=b.hp===1?null:{...b,hp:1}
+ if(b.hp===1){
+  board.cells[i]=null
+  // Only gameplay states track locks. A crack spends ammo but leaves the cell in place.
+  if(board.removed!=null)board.removed++
+ }else board.cells[i]={...b,hp:1}
  return i
 }
 export function exposed(board){
@@ -55,8 +64,11 @@ export function pair(s,g){
  const both=s.lanes.map(q=>q[0]).filter(p=>p?.linkId===g.linkId)
  return both.length===2 && both.every(p=>!locked(s,p))?both:null
 }
+function readyHead(s,g){
+ return g && !locked(s,g) && pair(s,g)
+}
 export function choices(s){
- const queue=s.lanes.map(q=>q[0]).filter(g=>g && !locked(s,g) && pair(s,g))
+ const queue=s.lanes.map(q=>q[0]).filter(g=>readyHead(s,g))
  if(!s.park.length)return queue
  // Пустой запуск с парковки запрещён движком: берём только пушки с открытым цветом.
  const open=exposed(s)
@@ -72,23 +84,16 @@ function burstPreview(s,group){
  return guns.every(g=>!g.ammo)
 }
 export function dead(s){
- if(s.grace)return false
- if(s.park.length<s.capacity && s.lanes.some(q=>q[0] && !locked(s,q[0]) && pair(s,q[0])))return false
+ // Rescue can waive the full-park burst requirement, never the need for a legal move.
+ const needsBurst=s.park.length>=s.capacity && !s.grace
+ if(!needsBurst && s.lanes.some(q=>readyHead(s,q[0])))return false
  const open=exposed(s)
  if(s.park.some(g=>open.has(g.c)))return false
- if(s.park.length<s.capacity)return true
- const seen=new Set()
+ if(!needsBurst)return true
  for(const q of s.lanes){
   const g=q[0]
-  if(!g || g.hidden || locked(s,g))continue
-  const group=pair(s,g)
-  if(!group)continue
-  if(group.length===2){
-   const id=group[0].linkId
-   if(seen.has(id))continue
-   seen.add(id)
-   if(!group.some(p=>open.has(p.c)))continue
-  }else if(!open.has(g.c))continue
+  const group=readyHead(s,g)
+  if(!group || group[0]!==g || !group.some(p=>open.has(p.c)))continue
   if(burstPreview(s,group))return false
  }
  return true
@@ -118,7 +123,6 @@ export function advance(s,uid){
  const guns=group.map(g=>({...g,hidden:false,linkId:null}))
  if(guns.length===1)lap(next,guns[0])
  else doubleLap(next,guns)
- next.removed+=s.cells.reduce((n,b,i)=>n+(b && !next.cells[i]?1:0),0)
  for(const g of guns)if(g.ammo)park.push(g)
  if(park.length>s.capacity || dead(next) && next.cells.some(Boolean))return null
  return next
