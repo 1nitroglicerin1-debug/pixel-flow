@@ -6,10 +6,15 @@ class LocalAdapter{
  ready(){}
  gameplayStart(){}
  gameplayStop(){}
+  // Без платформы платформенной паузы и баннеров не бывает: подписка пустая.
+  onPlatformPause(){}
+  get platformPaused(){return false}
+  async showBanner(){return false}
+  async hideBanner(){}
  whenReadyLang(){return Promise.resolve(null)}
- async showInterstitial(){}
+ async showInterstitial(){return false}
  async showRewarded(onRewarded,onCancel){
-  if(!['127.0.0.1','localhost'].includes(location.hostname) || window.YaGames)return onCancel('noAd')
+  if(!['127.0.0.1','localhost'].includes(location.hostname) || window.YaGames){onCancel?.('noAd');return false}
   const l=localize(this.getLang())
   return new Promise(resolve=>{
    const dialog=document.createElement('dialog')
@@ -26,8 +31,8 @@ class LocalAdapter{
     dialog.close()
     dialog.remove()
     if(reward)onRewarded()
-    else onCancel()
-    resolve()
+    else onCancel?.()
+    resolve(reward===true)
    }
    const timer=setTimeout(()=>finish(true),1200)
    button.onclick=dialog.oncancel=()=>finish(false)
@@ -80,10 +85,34 @@ class YandexAdapter extends LocalAdapter{
   super()
   this.sdk=null
   this.pending=null
-  this.readyAsked=false
-  this.gameplayAsked=false
- }
- waitForSdk(){
+   this.readyAsked=false
+   this.gameplayAsked=false
+   this.paused=false
+   this.pauseHandlers=[]
+   this.bannerWanted=null
+  }
+  // Платформа (Яндекс Игры) сама ставит игру на паузу: реклама, оверлей,
+  // сворачивание вкладки. Подписка необязательна — старые SDK её не имеют.
+  onPlatformPause(handler){
+   if(typeof handler==='function')this.pauseHandlers.push(handler)
+  }
+  notifyPause(paused){
+   if(this.paused===paused)return
+   this.paused=paused
+   if(paused)this.gameplayStop()
+   for(const handler of this.pauseHandlers){
+    try{handler(paused)}catch{}
+   }
+  }
+  subscribePause(sdk){
+   try{
+    if(typeof sdk?.on!=='function')return
+    sdk.on('game_api_pause',()=>this.notifyPause(true))
+    sdk.on('game_api_resume',()=>this.notifyPause(false))
+   }catch{}
+  }
+  get platformPaused(){return this.paused}
+  waitForSdk(){
   if(this.pending)return this.pending
   this.pending=(async()=>{
    try{
@@ -102,6 +131,7 @@ class YandexAdapter extends LocalAdapter{
     ])
     if(!sdk)return null
     this.sdk=sdk
+    this.subscribePause(sdk)
     if(this.readyAsked)this.markReady()
     if(this.gameplayAsked)this.startGameplay()
     return sdk
@@ -132,11 +162,14 @@ class YandexAdapter extends LocalAdapter{
   return this.waitForSdk().then(sdk=>sdk?.environment?.i18n?.lang||null)
  }
  getLang(){return this.sdk?.environment?.i18n?.lang||super.getLang()}
+ // Single funnel for every platform ad: the promise resolves to true only when
+ // the ad really opened and closed, so the caller never burns a cooldown on
+ // an offline/error/watchdog path.
  async ad(method,reward,cancel,watchdog=AD_WATCHDOG.rewarded){
   const sdk=this.sdk||await this.waitForSdk()
-  if(!sdk?.adv?.[method]){cancel?.('noAd');return}
+  if(!sdk?.adv?.[method]){cancel?.('noAd');return false}
   return new Promise(resolve=>{
-   let earned=false,settled=false,timer=0
+   let earned=false,closed=false,settled=false,timer=0
    // Idempotent finish: watchdog, callbacks and a late SDK event all funnel here
    // exactly once, so busy/sound/GameplayAPI are always restored.
    const finish=(error,timedOut=false)=>{
@@ -146,28 +179,64 @@ class YandexAdapter extends LocalAdapter{
     if(timedOut)cancel?.('noAd')
     else if(earned && !error)reward?.()
     else cancel?.(error?'noAd':null)
-    resolve()
+    // A clean onClose without an error means the ad was really on screen. A
+    // watchdog timeout and onError/onOffline never count as a shown ad.
+    resolve(closed && !error && !timedOut)
    }
    const fail=()=>finish(true)
    // A hung ad never calls onClose/onError: the watchdog releases the game and
    // treats it as "no ad", never as a silent free reward.
    timer=setTimeout(()=>finish(true,true),watchdog)
+   const callbacks={
+    onOpen:()=>{},
+    onRewarded:()=>{earned=true},
+    onClose:()=>{closed=true;finish(false)},
+    onError:fail,
+    onOffline:fail
+   }
    try{
-    sdk.adv[method]({callbacks:{
-     onRewarded:()=>{earned=true},onClose:()=>finish(false),onError:fail,onOffline:fail
-    }})?.catch?.(fail)
+    sdk.adv[method]({callbacks})?.catch?.(fail)
    }catch{fail()}
   })
  }
  async showInterstitial(){
   const sdk=this.sdk||await this.waitForSdk()
-  if(!sdk?.adv?.showFullscreenAdv)return
+  if(!sdk?.adv?.showFullscreenAdv)return false
   return this.ad('showFullscreenAdv',null,null,AD_WATCHDOG.fullscreen)
  }
- async showRewarded(cb,cancel){
-  // With a real platform present but no rewarded video method, cancel inside
-  // the adapter instead of falling through to the local debug dialog.
-  if(window.YaGames){
+  // Sticky banner is best effort: any refusal, limit or missing method is a no-op.
+  // The requested state is remembered before the SDK call, so a resize storm can
+  // never spam show/hide while the network answer is still in flight.
+  async showBanner(){
+   if(this.bannerWanted===true)return true
+   this.bannerWanted=true
+   const sdk=this.sdk||await this.waitForSdk()
+   try{
+    const adv=sdk?.adv
+    if(typeof adv?.showBannerAdv!=='function')return false
+    if(typeof adv.getBannerAdvStatus==='function'){
+     const status=await adv.getBannerAdvStatus()
+     if(status?.stickyAdvIsShowing)return true
+    }
+    await adv.showBannerAdv()
+    return true
+   }catch{return false}
+  }
+  // hideBannerAdv is safe to call even when nothing is showing: the platform
+  // answers with a reason instead of throwing, and the call is guarded anyway.
+  async hideBanner(){
+   this.bannerWanted=false
+   const sdk=this.sdk||await this.waitForSdk()
+   try{
+    const adv=sdk?.adv
+    if(typeof adv?.hideBannerAdv!=='function')return
+    await adv.hideBannerAdv()
+   }catch{}
+  }
+  async showRewarded(cb,cancel){
+   // With a real platform present but no rewarded video method, cancel inside
+   // the adapter instead of falling through to the local debug dialog.
+   if(window.YaGames){
    const sdk=this.sdk||await this.waitForSdk()
    if(!sdk?.adv?.showRewardedVideo){cancel?.('noAd');return}
    return this.ad('showRewardedVideo',cb,cancel,AD_WATCHDOG.rewarded)

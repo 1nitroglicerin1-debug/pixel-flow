@@ -31,21 +31,114 @@ function unlock(){
 }
 unlock()
 audio.enabled=progress.sound
-let engine,busy=false,blurred=false,playing=false,t=0,last=performance.now()
-// Fullscreen ads run only after a won campaign level, never earlier than level 3
-// and never more often than once every two minutes.
-const INTERSTITIAL_AFTER=3,INTERSTITIAL_COOLDOWN=120000
-let interstitialAt=0
+let engine,busy=false,blurred=false,playing=false,moves=0,t=0,last=performance.now()
+// Fullscreen ads: campaign level win, Endless wave transition, and a restart
+// after a loss or a played party. Never more often than once every 90 s and
+// never within 45 s after a rewarded video — two videos back to back feel like
+// a broken game. The stamps live in sessionStorage so F5 inside the tab keeps
+// the cooldown instead of resetting it.
+const INTERSTITIAL_AFTER=3,INTERSTITIAL_COOLDOWN=90000,REWARDED_GAP=45000
+const AD_STAMP='pixel-flow.ads.v1'
+let adThrottle=0,interstitialAt=0,rewardedAt=0
+try{
+ const stamp=JSON.parse(sessionStorage.getItem(AD_STAMP))||{}
+ if(Number.isFinite(stamp.interstitialAt))interstitialAt=stamp.interstitialAt
+ if(Number.isFinite(stamp.rewardedAt))rewardedAt=stamp.rewardedAt
+}catch{}
+function saveStamps(){
+ try{sessionStorage.setItem(AD_STAMP,JSON.stringify({interstitialAt,rewardedAt}))}catch{}
+}
+// A stamp from the future means the clock jumped: trust it no more than zero.
+function adReady(stamp,gap){
+ if(!stamp)return true
+ const now=Date.now()
+ return now<stamp || now-stamp>=gap
+}
 function sync(){
- const active=!document.hidden && !blurred && !busy && !ui.modal
+ // A platform pause (game_api_pause) freezes the board and mutes the sound the
+ // same way a blur does, and it always stops GameplayAPI.
+ const paused=platform.platformPaused
+ const active=!document.hidden && !blurred && !busy && !ui.modal && !paused
  if(active!==playing){
   if(active)platform.gameplayStart()
   else platform.gameplayStop()
  }
  playing=active
- audio.paused=document.hidden || blurred || busy || ui.modal==='map'
+ audio.paused=document.hidden || blurred || busy || paused || ui.modal==='map'
  audio.sync()
 }
+platform.onPlatformPause(()=>{sync();draw()})
+// One gate for every fullscreen ad: a single stamp so two triggers in the same
+// tap (wave transition + restart) can never show two videos, and the cooldown
+// starts only after the ad really opened.
+async function showFullscreen(){
+ if(busy)return false
+ if(!adReady(interstitialAt,INTERSTITIAL_COOLDOWN) || !adReady(rewardedAt,REWARDED_GAP))return false
+ const now=Date.now()
+ if(now-adThrottle<INTERSTITIAL_COOLDOWN)return false
+ adThrottle=now
+ busy=true;sync()
+ let shown=false
+ try{shown=await platform.showInterstitial()}
+ finally{busy=false;sync()}
+ if(shown){
+  interstitialAt=Date.now()
+  saveStamps()
+ }
+ return shown
+}
+// Campaign win: the player leaves the win modal for the next level. `next` is
+// that level id, so the campaign gate is `next >= 2` (third level) — same rule
+// as before. In Endless the win is reloaded into the map, the ad lives on
+// nextWave instead.
+async function interstitial(next){
+ if(engine.level.wave || !Number.isInteger(next) || next<INTERSTITIAL_AFTER-1)return
+ if(ui.modal!=='win')return
+ await showFullscreen()
+}
+// Endless: the wave just cleared was wave >= 2, the next one is loaded after
+// the ad. Wave 1 -> wave 2 keeps the player in the flow without a video.
+async function waveBreak(){
+ if(!engine.level.wave || engine.level.wave<2)return
+ await showFullscreen()
+}
+// Leaving a party to restart it: a lost party or one with real moves made.
+// In campaign the ad starts from the third level, in Endless from wave 2.
+async function restartBreak(){
+ const lost=engine.status==='lost'
+ if(!lost && moves<3)return
+ if(engine.level.wave ? engine.level.wave<2 : progress.level<INTERSTITIAL_AFTER-1)return
+ await showFullscreen()
+}
+function start(id){
+ if(!flags.UNLOCK_ALL_FOR_TESTING && id>progress.unlocked)id=progress.unlocked
+ progress.mode='campaign'
+ progress.level=id
+ enter(levels[id])
+}
+function startWave(restart=false){
+ if(!endlessOpen(progress))return start(progress.level)
+ let run=progress.endlessCurrentRun
+ if(restart || !Number.isSafeInteger(run?.wave) || run.wave<1 || !Number.isInteger(run.runSeed)){
+  let seed=crypto.getRandomValues(new Uint32Array(1))[0]
+  if(seed===run?.runSeed)seed=(seed+1)>>>0
+  run=progress.endlessCurrentRun={runSeed:seed,wave:1}
+ }
+ progress.mode='endless'
+ enter(generateWave(run.runSeed,run.wave))
+}
+function enter(level){
+ engine=new Engine(level,emit)
+ moves=0
+ ui.hintRequested=false
+ ui.lesson=level===levels[0] && !progress.guideDone && !progress.completed.includes(0)?1:0
+ platform.saveProgress(progress)
+ renderer.fx=[]
+ ui.justUnlocked=false;ui.modal=null;ui.offset=[];ui.until=0;ui.hover=null
+ sync()
+}
+// The board reacts to wins and losses: a won level or a cleared Endless wave
+// opens its modal, and every win/loss stores the progress.
 function emit(name,data){
  audio.play(name)
  renderer.effect(name,data)
@@ -67,43 +160,6 @@ function emit(name,data){
   sync()
  }
  if(name==='none')notice(name)
-}
-// Interstitial between campaign levels: only after a win, only from level 3 on,
-// never during a loss rescue and not more often than INTERSTITIAL_COOLDOWN.
-async function interstitial(id){
- if(engine.level.wave || id<INTERSTITIAL_AFTER-1)return
- const now=performance.now()
- if(interstitialAt && now-interstitialAt<INTERSTITIAL_COOLDOWN)return
- interstitialAt=now
- busy=true;sync()
- try{await platform.showInterstitial()}
- finally{busy=false;sync()}
-}
-function start(id){
- if(!flags.UNLOCK_ALL_FOR_TESTING && id>progress.unlocked)id=progress.unlocked
- progress.mode='campaign'
- progress.level=id
- enter(levels[id])
-}
-function startWave(restart=false){
- if(!endlessOpen(progress))return start(progress.level)
- let run=progress.endlessCurrentRun
- if(restart || !Number.isSafeInteger(run?.wave) || run.wave<1 || !Number.isInteger(run.runSeed)){
-  let seed=crypto.getRandomValues(new Uint32Array(1))[0]
-  if(seed===run?.runSeed)seed=(seed+1)>>>0
-  run=progress.endlessCurrentRun={runSeed:seed,wave:1}
- }
- progress.mode='endless'
- enter(generateWave(run.runSeed,run.wave))
-}
-function enter(level){
- engine=new Engine(level,emit)
- ui.hintRequested=false
- ui.lesson=level===levels[0] && !progress.guideDone && !progress.completed.includes(0)?1:0
- platform.saveProgress(progress)
- renderer.fx=[]
- ui.justUnlocked=false;ui.modal=null;ui.offset=[];ui.until=0;ui.hover=null
- sync()
 }
 function finishLesson(showParking=false){
  ui.lesson=showParking?2:0
@@ -137,10 +193,24 @@ function explainLaunch(uid){
  toast(strings.noTarget)
 }
 function draw(dt=0){ui.draw(engine,t,dt,progress)}
+// Sticky banner eats the bottom of the viewport: on a narrow landscape window
+// it would cover the booster row, so there the banner is hidden instead.
+const BANNER_MIN_HEIGHT=560
+let bannerWanted=null,bannerPending=false
+async function syncBanner(){
+ const want=window.innerHeight>=BANNER_MIN_HEIGHT
+ if(want===bannerWanted && !bannerPending)return
+ bannerWanted=want
+ if(bannerPending)return
+ bannerPending=true
+ try{await (want?platform.showBanner():platform.hideBanner())}
+ finally{bannerPending=false}
+}
 function resize(){
  drag=null
  renderer.resize()
  if(renderer.w)draw()
+ syncBanner()
 }
 function frame(now){
  const gap=last===null?0:now-last
@@ -157,7 +227,7 @@ function frame(now){
 async function press({action,value}){
  switch(action){
   case 'launch':
-   if(engine.launch(value)){ui.until=0;if(!engine.magnet)ui.offset=[]}
+   if(engine.launch(value)){moves++;ui.until=0;if(!engine.magnet)ui.offset=[]}
    else explainLaunch(value)
    break
   case 'sound':
@@ -171,13 +241,19 @@ async function press({action,value}){
    if(value==='guide')finishLesson()
    else ui.modal=engine.status==='play'?null:engine.status
    break
-  case 'reset':engine.level.wave?startWave():start(progress.level);break
+  case 'reset':
+   await restartBreak()
+   engine.level.wave?startWave():start(progress.level)
+   break
   case 'campaign':case 'endless':
    if(action===progress.mode)ui.modal=engine.status==='play'?null:engine.status
    else if(action==='campaign')start(progress.level)
    else startWave()
    break
-  case 'nextWave':startWave();break
+  case 'nextWave':
+   await waveBreak()
+   startWave()
+   break
   case 'restartRun':startWave(true);break
   case 'level':
    if(ui.modal==='win')await interstitial(value)
@@ -194,6 +270,8 @@ async function press({action,value}){
     if(engine.magnet && action==='magnet'){engine.magnet=false;break}
     // No deep cannon in the queue: refuse before any charge or ad is spent.
     if(action==='magnet' && !engine.hasDeepCannon()){notice('magnetNone');break}
+   // Boosters only work on a live board; rescue is offered exactly on a loss.
+   if(engine.status!=='play' && action!=='rescue')break
    const apply=()=>{
     if(action==='rescue'){
      engine.rescue()
@@ -208,10 +286,19 @@ async function press({action,value}){
     progress.charges[action]--
     platform.saveProgress(progress)
     apply()
+    moves++
    }else{
     busy=true;sync()
-    try{await platform.showRewarded(apply,key=>{if(key)notice(key)})}
+    let shown=false
+    try{shown=await platform.showRewarded(apply,key=>{if(key)notice(key)})}
     finally{busy=false}
+    // Both a booster and a loss rescue are rewarded videos: remember the moment
+    // so the next fullscreen waits at least REWARDED_GAP.
+    if(shown){
+     rewardedAt=Date.now()
+     saveStamps()
+     if(action!=='rescue')moves++
+    }
    }
  }
  sync();draw()
