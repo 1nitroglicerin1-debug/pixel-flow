@@ -156,6 +156,82 @@ async def scenario(browser,w,h):
       return conflicts
     }""")
     assert not collisions,(w,collisions[:3])
+    # The ribbon, the level name and the difficulty badge all ride the board
+    # axis: on a hard level the badge used to drag the ribbon left and hang
+    # right into the Map key. Assert the axis and the clean gaps on every title.
+    axis=await v.evaluate("""async v=>{
+      const {UI}=await import('/js/ui.js'),{Engine}=await import('/js/engine.js')
+      const {levels}=await import('/js/levels.js')
+      const ui=new UI(v.ui.r,v.ui.l),proto=CanvasRenderingContext2D.prototype
+      const of=proto.fillText,od=proto.drawImage,orr=proto.roundRect,bad=[]
+      const texts=[],plates=[],off=new Map()
+      // Captions and names are baked into cached bitmaps, so collect text on
+      // offscreen canvases and project it through the blit transform.
+      proto.fillText=function(text,x,y,...rest){
+        const m=this.measureText(text),t=this.getTransform()
+        const a=t.transformPoint({x:x-m.actualBoundingBoxLeft,y:y-m.actualBoundingBoxAscent})
+        const b=t.transformPoint({x:x+m.actualBoundingBoxRight,y:y+m.actualBoundingBoxDescent})
+        const rec={text,x:a.x,y:a.y,w:b.x-a.x,h:b.y-a.y}
+        if(this.canvas.id==='game')texts.push(rec)
+        else{const arr=off.get(this.canvas);arr?arr.push(rec):off.set(this.canvas,[rec])}
+        return of.call(this,text,x,y,...rest)
+      }
+      proto.drawImage=function(img,...args){
+        const recs=img && img.tagName==='CANVAS' && off.get(img)
+        if(recs && this.canvas.id==='game'){
+          const [dx,dy,dw,dh]=args,sx=dw/img.width,sy=dh/img.height,t=this.getTransform()
+          for(const r of recs){
+            const p=t.transformPoint({x:dx+r.x*sx,y:dy+r.y*sy})
+            const q=t.transformPoint({x:dx+(r.x+r.w)*sx,y:dy+(r.y+r.h)*sy})
+            texts.push({text:r.text,x:Math.min(p.x,q.x),y:Math.min(p.y,q.y),
+              w:Math.abs(q.x-p.x),h:Math.abs(q.y-p.y)})
+          }
+          off.delete(img)
+        }
+        return od.call(this,img,...args)
+      }
+      proto.roundRect=function(x,y,w,h,r){
+        if(this.canvas.id==='game'){
+          const t=this.getTransform(),p=t.transformPoint({x,y}),q=t.transformPoint({x:x+w,y:y+h})
+          plates.push({x:Math.min(p.x,q.x),y:Math.min(p.y,q.y),
+            w:Math.abs(q.x-p.x),h:Math.abs(q.y-p.y)})
+        }
+        return orr.call(this,x,y,w,h,r)
+      }
+      const wideLayout=innerWidth/innerHeight>1.26 && innerWidth>=980 && innerHeight>=620
+      // Captions and names live in a module-level bitmap cache, so drop it and
+      // force a re-bake: otherwise the cached canvases never re-measure.
+      const rr=v.ui.r,kw=rr.w,kh=rr.h,kd=rr.dpr
+      try{
+        rr.w=0;rr.h=0;rr.dpr=null;rr.resize()
+        for(const level of levels){
+          texts.length=0;plates.length=0;off.clear()
+          ui.draw(new Engine(level),0,0,{...v.progress,endlessBestWave:0})
+          const dpr=ui.r.canvas.width/innerWidth,s=ui.scale,axisX=innerWidth/2
+          const rib=texts.find(t=>t.text===ui.l.level+' '+(level.id+1))
+          const tit=texts.find(t=>t.text===ui.l.names[level.id])
+          if(!rib || !tit){bad.push('нет шапки '+(level.id+1));continue}
+          const mid=t=>(t.x+t.w/2)/dpr
+          if(Math.abs(mid(rib)-axisX)>1)bad.push('лента '+(level.id+1)+' '+(mid(rib)-axisX))
+          if(Math.abs(mid(tit)-axisX)>1)bad.push('название '+(level.id+1)+' '+(mid(tit)-axisX))
+          const ty=tit.y,th=tit.h
+          const badge=plates.find(p=>p.h>10*s*dpr && p.h<26*s*dpr && p.w>60*s*dpr && p.w<110*s*dpr &&
+            p.y>ty && p.y<ty+th+40*s*dpr)
+          if(level.id%5===4 && wideLayout){
+            if(!badge){bad.push('нет бейджа '+(level.id+1));continue}
+            if(Math.abs((badge.x+badge.w/2)/dpr-axisX)>1)
+              bad.push('бейдж '+(level.id+1)+' '+((badge.x+badge.w/2)/dpr-axisX))
+            if(badge.y<th+ty || badge.y+badge.h>ty+th+52*s*dpr)bad.push('бейдж не в зазоре '+(level.id+1))
+          }else if(badge)bad.push('лишний бейдж '+(level.id+1))
+        }
+      }finally{
+        proto.fillText=of;proto.drawImage=od;proto.roundRect=orr
+        rr.w=kw;rr.h=kh;rr.dpr=kd
+        dispatchEvent(new Event('resize'))
+      }
+      return bad
+    }""")
+    assert not axis,(w,axis[:3])
     await click('endless')
     await wait('v.e.level.wave===1')
     await click('campaign')

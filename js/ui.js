@@ -101,6 +101,38 @@ function titleShadow(){
  const scale=ctx.getTransform().a
  ctx.shadowColor='#80431f80';ctx.shadowOffsetY=1.5*scale;ctx.shadowBlur=3*scale
 }
+// label() aligns by the advance box, which leaves wide glyphs ("П", "К", "M")
+// visibly off-axis. These captions are the screen's centerpiece, so measure the
+// real ink box from the left edge (metrics depend on textAlign, and a cached
+// bitmap keeps whatever the previous draw left behind) and nudge the origin so
+// the painted glyphs land exactly on `x`.
+function centeredLabel(str,x,y,size,color,stroke,border,maxWidth=Infinity){
+ ctx.font='900 '+size+'px Nunito,Rubik,"Trebuchet MS",system-ui,sans-serif'
+ if(Number.isFinite(maxWidth)){
+  const width=ctx.measureText(str).width
+  if(width>maxWidth)ctx.font='900 '+size*maxWidth/width+'px Nunito,Rubik,"Trebuchet MS",system-ui,sans-serif'
+ }
+ ctx.textAlign='start'
+ const m=ctx.measureText(str)
+ const shift=m.width/2-(m.actualBoundingBoxRight-m.actualBoundingBoxLeft)/2
+ label(str,x+shift,y,size,color,stroke,'center',border,maxWidth)
+}
+// Ink box of a centered caption relative to its own origin. The difficulty
+// plate hangs under the real glyph bottom, so descenders ("Кубок", "Кегля")
+// can never leave a 2 px sliver, and the cap height never gets clipped.
+function labelInk(str,size,maxWidth){
+ ctx.font='900 '+size+'px Nunito,Rubik,"Trebuchet MS",system-ui,sans-serif'
+ if(Number.isFinite(maxWidth)){
+  const width=ctx.measureText(str).width
+  if(width>maxWidth)ctx.font='900 '+size*maxWidth/width+'px Nunito,Rubik,"Trebuchet MS",system-ui,sans-serif'
+ }
+ // label() paints with textBaseline='middle', and Chrome reports the ink box
+ // against the baseline that is active now, so match it before measuring.
+ ctx.textBaseline='middle'
+ ctx.textAlign='center'
+ const m=ctx.measureText(str),shift=size*.055,stroke=2.8
+ return {top:shift-m.actualBoundingBoxAscent-stroke,bottom:shift+m.actualBoundingBoxDescent+stroke}
+}
 function ribbon(x,y,w,h,text){
  local(x,y,1,()=>{
   const a=w/2
@@ -115,7 +147,7 @@ function ribbon(x,y,w,h,text){
   ctx.lineWidth=2;ctx.strokeStyle='#955224';ctx.stroke()
   for(const d of [-1,1])spark(d*(a-14),0,7,'#fff9c6')
   titleShadow()
-  label(text,0,0,h*.68,'#fff6d8',2.4,'center',titleBronze,w-44)
+  centeredLabel(text,0,0,h*.68,'#fff6d8',2.4,titleBronze,w-44)
  })
 }
 function jewel(x,y,size){
@@ -290,7 +322,11 @@ export class UI{
   return this.hits.findLast(b=>x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h)
  }
  add(action,x,y,w,h,value){
-  this.hits.push({action,x:x*this.scale,y:y*this.scale,w:w*this.scale,h:h*this.scale,value})
+  // Neighbouring keys share an edge in local units, but float multiplication
+  // can leave a 1e-14 px sliver that reads as an overlap. Snap the edges.
+  const k=this.scale,r=v=>Math.round(v*100)/100
+  const x0=r(x*k),y0=r(y*k)
+  this.hits.push({action,x:x0,y:y0,w:r((x+w)*k)-x0,h:r((y+h)*k)-y0,value})
  }
  guide(x,y,w,step,headerBottom){
   const lines=step===1?this.l.aimGuide:this.l.parkGuide
@@ -350,66 +386,78 @@ export class UI{
     },first+last+document.fonts.status)
     ctx.drawImage(logoText,left+96,ty-56,246,112)
    }
-   const a=wide?54:40
-   const headerKey=landscape?key:portraitKey
-   const mw=wide?168:a,mx=wide?right-30:step*1.55-mw/2
-   // One fixed order on every screen: Map, Sound, Restart. Each key gets its
-   // own slot so neighbours can never swap places between layouts.
-   const slotsX=name=>{
-    const i=headerButtons.indexOf(name)
-    if(wide)return i===0?mx+a/2-step:right+sw-27-(2-i)*step
-    return i===0?step*.55:W-step*(2.55-i)
-   }
-   headerButtons.forEach((name,i)=>{
-    const x=slotsX(name)
-    press(x,ty,this.squeeze(name,t),()=>{
-     headerKey(x-a/2,ty-a/2,a,a,blue,a*.31,hudFrame)
-     icon(name,x,ty,a*.62,!progress.sound)
-    })
-    this.add(name,x-step/2,ty-step/2,step,step)
-   })
-   const unlocked=endlessOpen(progress)
-   const mode=wave?'campaign':unlocked?'endless':'endlessLocked'
-   press(mx+mw/2,ty,this.squeeze(mode,t),()=>{
-    headerKey(mx,ty-a/2,mw,a,wave?exitAmber:purple,a*.31,hudFrame)
-    icon(wave?'exit':'endless',mx+(wide?27:mw/2),ty,wide?36:28)
-    if(wide)label(wave?L.campaign:L.endless,mx+104,ty,16,'#fff',2,'center',wave?'#8a3d05':'#65379c',113)
-    if(!unlocked)lock(mx+mw-5,ty+a/2-5,18)
-   })
-   this.add(mode,mx-(step-a)/2,ty-step/2,mw+step-a,step)
-   const caption=wave?L.wave(wave)+' · '+L.best(progress.endlessBestWave):L.level+' '+(id+1)
-   // On phones, show difficulty on the level map and keep the HUD number centered.
-   const showDifficulty=wide && !wave && id%5===4,by=ty-(wide?23:compact?14:11)
-   const room=wide?403:W-4.3*step
-   const badgeWidth=84,badgeGap=10
-   const captionWidth=wide?(wave?290:showDifficulty?157:194):room
-   const captionX=showDifficulty?c-(badgeWidth+badgeGap)/2:c
-   const cw=captionWidth+(wide?52:14),ch=wide?76:34
-   const textScale=Math.max(2,this.r.dpr*s)
-   const captionArt=bitmap('caption',cw,ch,textScale,()=>{
-    if(wide)ribbon(0,0,captionWidth,37,caption)
-    else{
-     titleShadow()
-     label(caption,0,0,compact?18:15,gradient(-9,19,'#fff8bd','#ffcf59'),2.3,'center',titleBronze,captionWidth)
+    const a=wide?54:40
+    const headerKey=landscape?key:portraitKey
+    // Keep the outermost controls away from the screen edge: their hit boxes
+    // used to graze it by two pixels on a 360 px phone.
+    const hp=wide?0:Math.max(0,4.5/s)
+    const mw=wide?168:a,mx=wide?right-30:step*1.55-mw/2+hp
+    // One fixed order on every screen: Map, Sound, Restart. Each key gets its
+    // own slot so neighbours can never swap places between layouts.
+    const slotsX=name=>{
+     const i=headerButtons.indexOf(name)
+     if(wide)return i===0?mx+a/2-step:right+sw-27-(2-i)*step
+     return i===0?step*.55+hp:W-step*(2.55-i)-hp
     }
-   },caption+document.fonts.status)
-   ctx.drawImage(captionArt,captionX-cw/2,by-ch/2,cw,ch)
-   const title=wave?L.motifs[e.level.kind]:L.names[id],titleY=ty+(wide?34:compact?11:8)
-   const tw=room+28,titleHeight=wide?96:62
-   const heading=bitmap('heading',tw,titleHeight,textScale,()=>{
-    titleShadow()
-    label(title,0,0,wide?54:compact?29:23,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?5:3,'center',titleBronze,room)
-    const l=ctx.measureText(title).width/2
-    if(l+14<room/2)for(const d of [-1,1])spark(d*(l+12),-d*9,wide?10:6,'#fffbc1')
-   },title+document.fonts.status)
-   ctx.drawImage(heading,c-tw/2,titleY-titleHeight/2,tw,titleHeight)
-   if(showDifficulty){
-    const bw=badgeWidth,bh=23
-    const x=captionX+captionWidth/2+22+badgeGap+bw/2
-    box(x-bw/2,by-bh/2,bw,bh,bh/2,gradient(by-bh/2,bh,'#ff8480','#f12655'),'#fff3cd',1.6)
-    label(L.hard,x,by,14,'white',1.5,'center','#b82653',bw-6)
-   }
-   this.r.board(e,c-size/2,top,size,t,!landscape)
+    headerButtons.forEach((name,i)=>{
+     const x=slotsX(name)
+     press(x,ty,this.squeeze(name,t),()=>{
+      headerKey(x-a/2,ty-a/2,a,a,blue,a*.31,hudFrame)
+      icon(name,x,ty,a*.62,!progress.sound)
+     })
+     this.add(name,x-step/2,ty-step/2,step,step)
+    })
+    const unlocked=endlessOpen(progress)
+    const mode=wave?'campaign':unlocked?'endless':'endlessLocked'
+    press(mx+mw/2,ty,this.squeeze(mode,t),()=>{
+     headerKey(mx,ty-a/2,mw,a,wave?exitAmber:purple,a*.31,hudFrame)
+     icon(wave?'exit':'endless',mx+(wide?27:mw/2),ty,wide?36:28)
+     if(wide)label(wave?L.campaign:L.endless,mx+104,ty,16,'#fff',2,'center',wave?'#8a3d05':'#65379c',113)
+     if(!unlocked)lock(mx+mw-5,ty+a/2-5,18)
+    })
+    this.add(mode,mx-(step-a)/2,ty-step/2,mw+step-a,step)
+    const caption=wave?L.wave(wave)+' · '+L.best(progress.endlessBestWave):L.level+' '+(id+1)
+    // The ribbon, the level name and the difficulty badge share one axis: the
+    // horizontal center of the board. The badge never pushes the ribbon aside;
+    // it sits on its own line under the name, above the conveyor frame.
+    const showDifficulty=wide && !wave && id%5===4
+    const by=ty-(wide?(showDifficulty?28:23):compact?14:11)
+    // On phones the heading must stay inside the corridor between the mode key
+    // and the sound key: the longest localized name ("Tılsımlı Anahtar") used to
+    // reach into their hit boxes. Six pixels of slack cover the ink stroke.
+    const corridor=W-4.1*step-2*hp
+    const room=wide?403:Math.min(W-4.3*step,corridor-6)
+    const badgeWidth=84,badgeGap=8
+    const captionWidth=wide?(wave?290:194):room
+    const captionX=c
+    const cw=captionWidth+(wide?52:14),ch=wide?76:34
+    const textScale=Math.max(2,this.r.dpr*s)
+    const captionArt=bitmap('caption',cw,ch,textScale,()=>{
+     if(wide)ribbon(0,0,captionWidth,37,caption)
+     else{
+      titleShadow()
+      centeredLabel(caption,0,0,compact?18:15,gradient(-9,19,'#fff8bd','#ffcf59'),2.3,titleBronze,captionWidth)
+     }
+    },caption+document.fonts.status)
+    ctx.drawImage(captionArt,captionX-cw/2,by-ch/2,cw,ch)
+    const title=wave?L.motifs[e.level.kind]:L.names[id],titleY=ty+(wide?(showDifficulty?26:34):compact?11:8)
+    const tw=room+28,titleHeight=wide?96:62
+    const heading=bitmap('heading',tw,titleHeight,textScale,()=>{
+     titleShadow()
+     centeredLabel(title,0,0,wide?54:compact?29:23,gradient(wide?-24:-13,wide?47:26,'#fff','#fff6c1'),wide?5:3,titleBronze,room)
+     const l=ctx.measureText(title).width/2
+     if(l+14<room/2)for(const d of [-1,1])spark(d*(l+12),-d*9,wide?10:6,'#fffbc1')
+    },title+document.fonts.status)
+    ctx.drawImage(heading,c-tw/2,titleY-titleHeight/2,tw,titleHeight)
+    if(showDifficulty){
+     // The plate hangs under the real glyph bottom, so descenders ("Кубок",
+     // "Кегля") can never leave a sliver, and it never crosses the frame top.
+     const bw=badgeWidth,bh=20,ink=labelInk(title,wide?54:compact?29:23,room)
+     const y=Math.min(titleY+ink.bottom+5+bh/2,top-6-bh/2)
+     box(c-bw/2,y-bh/2,bw,bh,bh/2,gradient(y-bh/2,bh,'#ff8480','#f12655'),'#fff3cd',1.6)
+     centeredLabel(L.hard,c,y,12,'white',1.5,'#b82653',bw-8)
+    }
+    this.r.board(e,c-size/2,top,size,t,!landscape)
    const hit=this.r.fx.findLast(f=>f.type==='pop' && f.age<.2)
    const banner=guide || (feedback && !useParking)
    if(banner){
