@@ -149,11 +149,11 @@ export function buildWave(wave,kind,seed,theme){
   stock[c]-=ammo
   return {c,ammo}
  }
- const front=1+rnd(2),opener=take(rim,stage<9?3:3+rnd(3))
+ const front=rnd(4),opener=take(rim,stage<9?3:3+rnd(3))
  guns[front].push(opener)
  for(let i=1,shot={...opener};i<steps(n) && shot.ammo;i++)fire(board,shot,i)
  const lanes=[0,1,2,3].filter(i=>i!==front)
- const edge=lanes.splice(stage<9?1:rnd(3),1)[0]
+ const edge=lanes.splice(rnd(3),1)[0]
  const probe={c:bait,ammo:stock[bait]}
  for(let i=1;i<steps(n) && probe.ammo;i++)fire(board,probe,i)
  const hits=stock[bait]-probe.ammo
@@ -161,43 +161,76 @@ export function buildWave(wave,kind,seed,theme){
  guns[edge].push(take(bait,hits+2+rnd(5)))
  if(stage<9 && rnd(2))for(let i=1,shot={...guns[edge][0]};i<steps(n) && shot.ammo;i++)fire(board,shot,i)
  // Two independent starters stay accessible even when one lane is locked.
- lanes.push(front)
- const key=lanes.splice(stage<9?2:rnd(3),1)[0],blocked=lanes.splice(rnd(2),1)[0]
+ const key=rnd(4)
+ const blocked=lanes.splice(key===lanes[0]?1:key===lanes[1]?0:rnd(2),1)[0]
  const open=exposed(board),inner=[]
  for(const c of Object.keys(stock)){
   if(open.has(c))continue
   while(stock[c]>0)inner.push(take(c,3+rnd(stage<9?1:2)))
  }
- const depth=stage===1?1+rnd(2):stage<=10?2+rnd(2):2+rnd(3)
- const cover=stage<9?Math.min(5,Math.floor((inner.length-depth)/2)):rnd(2)
- if(inner.length<depth+cover+2)return null
- const fill=(lane,count)=>{
-  for(let i=0;i<count;i++)guns[lane].push(inner.splice(rnd(inner.length),1)[0])
+ const depth=stage===1?1+rnd(2):stage<=10?1+rnd(3):2+rnd(3)
+ if(inner.length<depth+2)return null
+ const cover=i=>guns[i].push(inner.splice(rnd(inner.length),1)[0])
+ for(let j=0;j<depth;j++)cover(key)
+ // Leave the second rim magazine below a screen of interior colours.
+ const others=[0,1,2,3].filter(i=>i!==key)
+ for(let j=0;j<depth+1 && inner.length;j++){
+  for(const i of others){
+   if(!inner.length)break
+   if(i===blocked && stage>=9 && j>0)continue
+   if(stage===1 && j>0)continue
+   cover(i)
+  }
  }
- fill(key,depth)
- fill(blocked,cover)
- const ends=Math.min(inner.length,8+rnd(5))
- fill(edge,stage<9?0:Math.floor(ends/2))
- fill(lanes[0],stage<9?ends:Math.ceil(ends/2))
- const chunk=stage===1?3+rnd(2):stage===4?5:stage<=10?6:7
+ const chunk=stage===1?4+rnd(2):stage===4?5:stage<=10?6:7
  if(stage>=9)guns[blocked].push({...take(rim,chunk),lock:opener.ammo+4+rnd(3)})
  guns[key].push(take(rim,chunk+1))
  const tail=inner.map(g=>({...g,key:2+rnd(100)/100}))
  for(const c of Object.keys(stock)){
   while(stock[c]>0){
-   const size=Math.max(3,chunk-1+rnd(3))
+   const size=stage<9 && kind===3 && c!==rim?3:Math.max(3,chunk-1+rnd(3))
    const gun=take(c,size)
-   tail.push({...gun,key:(c===rim?0:open.has(c)?1:2)+rnd(stage>=16?350:150)/100})
+   tail.push({...gun,key:(c===rim?0:open.has(c)?1:2)+rnd(stage<9?950:350)/100})
   }
  }
  tail.sort((a,b)=>a.key-b.key)
  const start=guns.map(q=>q.length)
+ // On small boards keep some rim shots together, within the same depth
+ // budget as every other lane. Split the rest between the remaining lanes.
+ if(stage<9){
+  const depth=Math.floor((start.reduce((a,b)=>a+b)+tail.length)/guns.length)
+  const order=[key,...others]
+  while(order.length && tail.length){
+   const lane=order.splice(order.length===4?0:rnd(order.length),1)[0]
+   while(tail.length && guns[lane].length<depth){
+    const i=tail.findIndex(g=>g.c===rim)
+    guns[lane].push(tail.splice(i<0?rnd(tail.length):i,1)[0])
+   }
+  }
+ }
  for(const g of tail){
-  if(stage<9 && g.c===rim && guns[key].length<12){guns[key].push(g);continue}
-  const shortest=Math.min(...guns.map((q,i)=>stage<9 && i===edge?Infinity:q.length))
-  const choices=guns.filter((q,i)=>q.length<=shortest+1 && (stage>=9 || i!==edge))
+  const shortest=Math.min(...guns.map(q=>q.length))
+  const choices=guns.filter(q=>q.length===shortest)
   choices[rnd(choices.length)].push(g)
  }
+ if(stage<9 && kind===3){
+  // The ship has a small interior. Reserve inlays for all four heads
+  // before dealing the remaining rim magazines from the key lane.
+  const pool=guns.flatMap((q,i)=>q.slice(i===front || i===edge?1:0))
+  const inside=pool.filter(g=>g.c!==rim),outside=pool.filter(g=>g.c===rim)
+  const order=[key,...others]
+  const second=others[rnd(3)]
+  const fill=[key,second,...order.filter(i=>i!==key && i!==second)]
+  const depths=guns.map((q,i)=>i===key?2:i===second?2+rnd(2):q.length-1)
+  for(const i of fill){
+   for(let j=i===front || i===edge?1:0;j<guns[i].length;j++){
+    const source=(j<depths[i] || !outside.length) && inside.length?inside:outside
+    guns[i][j]=source.splice(rnd(source.length),1)[0]
+   }
+  }
+ }
+ const lengths=guns.map(q=>q.length)
+ if(Math.max(...lengths)-Math.min(...lengths)>1)return null
  if(stage>=10){
   // Join different depths without crossing the order of previous pairs.
   const link=(i,j,k,id)=>{
@@ -213,7 +246,20 @@ export function buildWave(wave,kind,seed,theme){
    if(!link(side,guns[side].length-1-rnd(3),guns[side+1].length-1-rnd(3),2))return null
    if(stage===31 && rnd(2))link(2-side,guns[2-side].length-1,guns[3-side].length-1,3)
   }
-  if(stage>=16 && guns[lanes[0]][1])guns[lanes[0]][1].lock=12+rnd(10)
+  const lock=guns[lanes[0]][1]
+  if(stage>=16 && lock && !lock.link)lock.lock=12+rnd(10)
+ }
+ // The low 32 bits generate the board and the ordinary deal. An optional
+ // high part gives the offline search another order for loose magazines.
+ const variant=Math.floor(seed/4294967296)
+ if(variant){
+  const roll=random(variant,stage)
+  const loose=guns.flatMap(q=>q.slice(2)).filter(g=>!g.lock && !g.link)
+  if(loose.length<2)return null
+  const a=loose.splice(roll(loose.length),1)[0],b=loose[roll(loose.length)]
+  if(a.c===b.c && a.ammo===b.ammo)return null
+  ;[a.c,b.c]=[b.c,a.c]
+  ;[a.ammo,b.ammo]=[b.ammo,a.ammo]
  }
  const deep=guns.flatMap(q=>q.slice(2)).filter(g=>!g.link && !g.lock && g.c!==rim)
  const masks=stage===1?1+rnd(2):stage===4?3:stage<=10?4:6

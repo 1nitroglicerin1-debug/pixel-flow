@@ -318,8 +318,8 @@ async def scenario(browser,w,h):
     await click('endless')
     assert wave2==await v.evaluate("v=>v.e.level")
 
-    # Replay a certified wave with five blocked guns in the first lane.
-    seed=0
+    # Wave 2 of this run overflows twice when exhausting lane zero.
+    seed=1
     saved.update(endlessCurrentRun=dict(runSeed=seed,wave=2))
     await reload_with(saved)
 

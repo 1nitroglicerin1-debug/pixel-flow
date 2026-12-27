@@ -5,8 +5,8 @@ import {generateWave,fallbackWave,buildWave} from '../js/endless.js'
 import {Engine} from '../js/engine.js'
 import {initial,solve,advance,totals,exposed} from '../js/solver.js'
 import {palette} from '../js/config.js'
-import {queueError} from './quality.mjs'
-import {SmartHumanBot,spam} from './bots.mjs'
+import {queueError,spread,safeStarts} from './quality.mjs'
+import {SmartHumanBot,spam,LongestLaneParkBot,LongestOpenParkBot} from './bots.mjs'
 
 const between=(n,min,max)=>assert(n>=min && n<=max,`${n} outside [${min}, ${max}]`)
 function inventory(e){
@@ -31,6 +31,10 @@ function verify(level,w){
   assert([...row].every(c=>c==='.' || palette[c]))
  }
  let s=initial(level)
+ assert(spread(s)<=1)
+ assert(safeStarts(level),'unsafe first move wave '+w)
+ if(w>=4)assert.equal(LongestLaneParkBot(level),'lost')
+ if(w>=9)assert.equal(LongestOpenParkBot(level),'lost')
  const count=Object.keys(totals(s.cells)).length
  between(count,w<=8?4:w<=30?5:6,w<=3?4:w<=15?5:6)
  assert(count>exposed(s).size)
@@ -78,7 +82,7 @@ function verify(level,w){
  assert.equal(e.status,'win')
  between(launches,20,44)
  assert.equal(peak,proof.peak)
- between(peak,w>=31?3:0,4)
+ between(peak,w>=31?3:0,w<31?3:4)
  return {moves:path.length,launches,peak}
 }
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length

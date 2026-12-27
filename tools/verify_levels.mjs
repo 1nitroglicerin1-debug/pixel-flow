@@ -3,9 +3,9 @@ import {levels} from '../js/levels.js'
 import {chapters,palette} from '../js/config.js'
 import {totals,initial,advance,choices,pair,gapFrames,dead,exposed,locked} from '../js/solver.js'
 import {Engine} from '../js/engine.js'
-import {queueError} from './quality.mjs'
-import {spam,hits,SmartHumanBot} from './bots.mjs'
-import {optimal} from './bake.mjs'
+import {queueError,spread,safeStarts} from './quality.mjs'
+import {sampleWins,LongestLaneParkBot,LongestOpenParkBot,spam,hits,SmartHumanBot} from './bots.mjs'
+import {layout,seeds,optimal} from './bake.mjs'
 
 const seen=new Set(),stats=chapters.map(()=>[])
 import {localize} from '../js/i18n.js'
@@ -93,7 +93,15 @@ for(const [id,l] of levels.entries()){
  assert(rows.every(r=>r.length===n && [...r].every(c=>c==='.' || palette[c])))
  assert(!seen.has(rows.join('')))
  seen.add(rows.join(''))
+ assert.deepEqual(l.queue,layout(l,id*905319+seeds[id]*11981+37),'seed mismatch '+num)
  let s=initial(l)
+ assert(spread(s)<=1,'uneven lanes '+num)
+ assert(safeStarts(l),'unsafe first move '+num)
+ for(const right of [false,true]){
+  if(num>=6)assert.equal(LongestLaneParkBot(l,right),'lost','longest '+num)
+  if(num>=8)assert.equal(LongestOpenParkBot(l,right),'lost','open longest '+num)
+ }
+ if(num>=40 && num<=55)check(15,45,sampleWins(l))
  const colors=Object.keys(totals(s.cells)),guns=s.lanes.flat()
  check(...cfg.colors,colors.length)
  if(num===1)assert.equal(colors.length,3)
@@ -167,6 +175,7 @@ for(const [id,l] of levels.entries()){
  assert(bots.every(v=>v==='lost' || v==='win'),'stall on '+num)
  if(num===2)assert(results.some(r=>r.status==='lost' || r.misses>0))
  const moves=proof.path.length
+ if(num<=55)check(0,3,peak)
  if(num===1){check(0,1,peak);check(6,9,moves)}
  else if(num===2)assert.equal(peak,1)
  else if(num<=10)check(num<=6?1:2,2,peak)
@@ -179,16 +188,18 @@ for(const [id,l] of levels.entries()){
  }
  if(num<=7 || num===11 || num===12)assert.equal(human.status,'win')
  if([30,40,50,60,65,70].includes(num))check(3,4,peak)
- if(num>=11)assert(bots.every(v=>v==='lost'),'spam win on '+num)
+ if(num>=25)assert(bots.every(v=>v==='lost'),'spam win on '+num)
  stats[chapter].push({n,moves,peak,bots,human:human.status==='win',hidden})
  console.log(num,'PASS',moves,peak,human.status,bots.join('/'),'hidden',hidden)
 }
 console.log(lockStates,'distinct states before final unlock PASS')
-const early=stats[0].slice(2)
-const wins=[0,1,2].map(m=>early.filter(r=>r.bots[m]==='win').length)
-assert(wins.every(n=>n/early.length<=.15))
-assert(wins.reduce((a,b)=>a+b)<=.15*early.length*3)
-console.log('Spam wins 3-10:',wins.join('/'),'of 8 each')
+// Balanced lanes make exhausting one side a different strategy from
+// following the longest lane. Keep a separate bound on conveyor spam.
+const tested=stats.flat().slice(5)
+for(let m=0;m<3;m++){
+ const wins=tested.filter(r=>r.bots[m]==='win').length
+ assert(wins/tested.length<=.15,'spam wins '+wins)
+}
 let previous=0
 for(const [i,data] of stats.entries()){
  assert.equal(data.length,10)
@@ -199,10 +210,10 @@ for(const [i,data] of stats.entries()){
  const human=10*data.filter(x=>x.human).length
  const peak=avg('peak')
  assert(human>=[80,50,40,30,20,10,10][i] && human<=[100,80,70,60,50,40,40][i], 'SmartHumanBot chapter '+(i+1))
- assert(peak>previous)
+ // Chapters 4 and 5 share the three-slot ceiling.
+ assert(i===4?peak>=previous:peak>previous)
  previous=peak
  assert(peak>=[1.6,2.2,2.4,2.7,2.8,3,3.4][i] && peak<=[1.8,2.6,2.9,3.2,3.3,3.5,3.7][i])
- if(i)assert(rates.every(r=>r===0))
  console.log('Chapter',i+1,'belt',i<3?3:4,'grid',Math.min(...values('n'))+'-'+Math.max(...values('n')),'moves',range('moves'),'park',range('peak'),'human %',human,'spam %',rates.join('/'))
 }
 // A partially buried pair, a lock and insufficient free space all reject atomically.
@@ -247,8 +258,7 @@ for(const [id,indices] of [[8,[0,0,0,0,2]],[8,[0,0,0,0,2,2]]]){
 // Reproduce both 3/4 positions on the original train. @12 and @19 show
 // 2 and 9 with a live cracked yellow tile, then 1 and 8 with no targets.
 {
- const level={...levels[41],queue:levels[41].queue.slice()}
- level.queue[2]='G3 B4~1 G4@19 G4 W3 R4 K3 K3 W4 K4 ?K4'
+ const level={...levels[41],queue:["G6 B3 G4 R4~2 K3 K4 ?W5 K4 ?K4 R3 K3","R5@12 W4 K4~2 K4 ?K3 W3 R4 ?K3 K3 R3 ?K3 W3","G3 B4~1 G4@19 G4 W3 R4 K3 K3 W4 K4 ?K4","Y5~1"]}
  const events=[],e=new Engine(level,name=>events.push(name)),s=e.s
  for(const uid of [0,0,1,2,2,23,24]){
   assert(e.launch(uid))

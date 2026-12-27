@@ -1,5 +1,5 @@
 import {Engine} from '../js/engine.js'
-import {ray,steps,totals,initial} from '../js/solver.js'
+import {ray,steps,totals,initial,choices,advance,pair,exposed,solve} from '../js/solver.js'
 
 // Replay each legal opening independently. Only count distinct cells visible
 // before the launch. Attribute hits to the firing uid even for same-color pairs.
@@ -56,4 +56,36 @@ export function queueError(level){
   }
  }
  return null
+}
+
+export function spread(s){
+ const lengths=s.lanes.map(q=>q.length)
+ return Math.max(...lengths)-Math.min(...lengths)
+}
+
+export function replay(level,path){
+ const e=new Engine(level)
+ let peak=0
+ for(const uid of path){
+  if(!e.launch(uid))return null
+  e.update(5)
+  peak=Math.max(peak,e.s.park.length)
+ }
+ return e.status==='win'?peak:null
+}
+
+// Test a linked launch once. Even a partially exposed pair must be safe.
+// A bounded search without a witness rejects the layout.
+export function safeStarts(level,budget=500){
+ const s=initial(level),open=exposed(s)
+ let count=0
+ for(const g of choices(s)){
+  const group=pair(s,g)
+  if(group[0]!==g || !group.some(p=>open.has(p.c)))continue
+  const next=advance(s,g.uid)
+  const path=next && solve(next,budget)
+  if(!path || replay(level,[g.uid,...path])==null)return false
+  count++
+ }
+ return count>=(level.id>=60?2:1)
 }

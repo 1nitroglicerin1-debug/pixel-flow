@@ -1,5 +1,5 @@
 import {Engine} from '../js/engine.js'
-import {exposed,locked,steps,fire,pair,ray} from '../js/solver.js'
+import {initial,choices,advance,exposed,locked,steps,fire,pair,ray} from '../js/solver.js'
 
 // Count hits along a single lap on the visible board, never another launch.
 export function hits(board,gun,targets){
@@ -102,4 +102,49 @@ export function spam(level,mode,dt=1/60){
   peak=Math.max(peak,park.length)
  }
  return {status:e.status,peak,launches,misses,overflow:!!e.overflow}
+}
+
+// Sequential play, with stable tie breaking. Only legal heads compete by depth.
+export function longest(level,preferOpen,parking,right=false){
+ let s=initial(level)
+ while(s.cells.some(Boolean)){
+  const legal=choices(s)
+  let pick=parking && s.park.find(g=>legal.includes(g))
+  if(!pick){
+   const open=exposed(s)
+   const lanes=s.lanes.filter(q=>legal.includes(q[0]))
+   if(right)lanes.reverse()
+   const live=preferOpen?lanes.filter(q=>open.has(q[0].c)):[]
+   const ranked=live.length?live:lanes
+   ranked.sort((a,b)=>b.length-a.length)
+   pick=ranked[0]?.[0]
+   if(!pick)return 'lost'
+  }
+  s=advance(s,pick.uid)
+  if(!s)return 'lost'
+ }
+ return 'win'
+}
+export const LongestLaneParkBot=(level,right=false)=>longest(level,false,true,right)
+export const LongestOpenParkBot=(level,right=false)=>longest(level,true,true,right)
+
+// Reproducible sample of players who notice exposed colours but do not
+// plan ahead. A pair is one decision. Park and queue get equal weight.
+export function sampleWins(level){
+ let wins=0
+ for(let run=1;run<=100;run++){
+  let seed=run*100003
+  let s=initial(level)
+  while(s && s.cells.some(Boolean)){
+   const legal=choices(s).filter(g=>pair(s,g)[0]===g)
+   if(!legal.length){s=null;break}
+   const open=exposed(s)
+   const visible=legal.filter(g=>pair(s,g).some(p=>open.has(p.c)))
+   const pool=visible.length?visible:legal
+   seed=Math.imul(seed,1664525)+1013904223>>>0
+   s=advance(s,pool[Math.floor(seed/4294967296*pool.length)].uid)
+  }
+  if(s)wins++
+ }
+ return wins
 }
