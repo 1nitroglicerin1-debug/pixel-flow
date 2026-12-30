@@ -1,5 +1,5 @@
 import {flags} from './config.js'
-import {preloadAssets} from './assets.js'
+import {assetsReady} from './assets.js'
 import {PlatformAdapter as platform} from './platform.js'
 import {localize} from './i18n.js'
 import {levels} from './levels.js'
@@ -15,7 +15,6 @@ const renderer=new Renderer(canvas),audio=new Effects()
 // The board is playable on the very first frame: artwork and font have local
 // fallbacks, so nothing here waits for the network or for the platform SDK.
 const fontReady=document.fonts.load('900 20px Nunito','Яблоко Pixel').then(()=>document.fonts.ready).catch(()=>{})
-const assetsReady=preloadAssets().catch(()=>{})
 platform.init()
 const strings=localize(platform.getLang())
 const ui=new UI(renderer,strings)
@@ -67,7 +66,7 @@ function sync(){
  audio.paused=document.hidden || blurred || busy || paused || ui.modal==='map'
  audio.sync()
 }
-platform.onPlatformPause(()=>{sync();draw()})
+platform.onPlatformPause(()=>{last=null;sync()})
 // One gate for every fullscreen ad: a single stamp so two triggers in the same
 // tap (wave transition + restart) can never show two videos, and the cooldown
 // starts only after the ad really opened.
@@ -140,6 +139,14 @@ function enter(level){
 // The board reacts to wins and losses: a won level or a cleared Endless wave
 // opens its modal, and every win/loss stores the progress.
 function emit(name,data){
+ ui.hud=null
+ // Coalesce changes to interactive targets (parking, unlocks and results).
+ // The regular frame normally consumes them synchronously. A transition
+ // outside a frame must also publish its new targets before the next input.
+ if(!dirty){
+  dirty=true
+  queueMicrotask(flushDraw)
+ }
  audio.play(name)
  renderer.effect(name,data)
  if(ui.lesson===1 && (name==='pop' || name==='crack'))finishLesson(true)
@@ -192,35 +199,70 @@ function explainLaunch(uid){
  if(!engine.ready)return toast(strings.launchWait,.6)
  toast(strings.noTarget)
 }
-function draw(dt=0){ui.draw(engine,t,dt,progress)}
+let dirty=false
+function flushDraw(){
+ if(dirty && !document.hidden && !blurred && !busy && !platform.platformPaused)draw()
+}
+function draw(dt=0){
+ dirty=false
+ ui.draw(engine,t,dt,progress)
+}
 // Sticky banner eats the bottom of the viewport: on a narrow landscape window
 // it would cover the booster row, so there the banner is hidden instead.
 const BANNER_MIN_HEIGHT=560
-let bannerWanted=null,bannerPending=false
-async function syncBanner(){
- const want=window.innerHeight>=BANNER_MIN_HEIGHT
- if(want===bannerWanted && !bannerPending)return
- bannerWanted=want
- if(bannerPending)return
- bannerPending=true
- try{await (want?platform.showBanner():platform.hideBanner())}
- finally{bannerPending=false}
-}
+let readyScheduled=false
 function resize(){
+ if(!renderer.resize())return
  drag=null
- renderer.resize()
- if(renderer.w)draw()
- syncBanner()
+ draw()
+ if(!readyScheduled){
+  readyScheduled=true
+  // Leave a presentation opportunity between the first draw and Game Ready.
+  requestAnimationFrame(()=>requestAnimationFrame(afterPaint))
+ }
+ if(window.innerHeight>=BANNER_MIN_HEIGHT)platform.showBanner()
+ else platform.hideBanner()
+}
+function afterPaint(){
+ // Paint timing may arrive a compositor frame later than the second rAF.
+ // Keep a bounded fallback for embedded browsers without paint entries.
+ if(window.PerformanceObserver?.supportedEntryTypes?.includes('paint') &&
+    !performance.getEntriesByName('first-contentful-paint').length){
+  const done=()=>{
+   if(!timer)return
+   observer.disconnect()
+   clearTimeout(timer)
+   timer=null
+   startRendering()
+  }
+  const observer=new PerformanceObserver(list=>{
+   if(list.getEntriesByName('first-contentful-paint').length)done()
+  })
+  let timer=setTimeout(done,250)
+  observer.observe({type:'paint',buffered:true})
+ }else startRendering()
+}
+function startRendering(){
+ platform.ready()
+ requestAnimationFrame(frame)
+ if(audio.enabled && window.requestIdleCallback)requestIdleCallback(()=>{
+  if(playing && audio.enabled)audio.prepare()
+ })
 }
 function frame(now){
  const gap=last===null?0:now-last
  const dt=Math.max(0,Math.min(.05,gap/1000))
  last=now
- if(!blurred && !document.hidden && !busy){
+ if(playing){
   t+=dt
-  if(playing)engine.update(dt)
+  engine.update(dt)
   draw(dt)
-  renderer.sampleFrame(gap)
+ }else if(ui.modal && !document.hidden && !blurred && !busy && !platform.platformPaused){
+  // Let the win animation finish and expire notices without ticking the board.
+  const animate=ui.modal==='win' && renderer.fx.some(f=>f.type==='win')
+  const notice=ui.until>t
+  t+=dt
+  if(!ui.backdrop || animate || (notice && t>=ui.until))draw(dt)
  }
  requestAnimationFrame(frame)
 }
@@ -334,12 +376,12 @@ canvas.addEventListener('pointermove',e=>{
 })
 canvas.addEventListener('pointerleave',()=>{ui.hover=null;canvas.title=''})
 canvas.addEventListener('pointerdown',e=>{
- if(busy || e.button!==0 || !e.isPrimary)return
+ if(busy || platform.platformPaused || e.button!==0 || !e.isPrimary)return
  blurred=false;sync();audio.unlock()
  const b=ui.hit(...point(e))
  if(overList(e)){
   canvas.setPointerCapture(e.pointerId)
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY,offset:ui.mapY,b}
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,offset:ui.mapY,b:b && {...b}}
  }else if(b){ui.pressFx(b,t);press(b)}
  else if(ui.lesson && !ui.modal){finishLesson();draw()}
 })
@@ -368,7 +410,10 @@ if(!levels[progress.level])progress.level=0
 if(progress.mode==='endless' && endlessOpen(progress))startWave()
 else start(progress.level)
 resize()
-function redraw(){if(renderer.w)draw()}
+function redraw(){
+ ui.backdrop=ui.hud=null
+ if(!playing && renderer.w && !document.hidden)draw()
+}
 // Late artwork, the web font and the SDK language all repaint the same frame.
 assetsReady.then(redraw)
 fontReady.then(redraw)
@@ -380,5 +425,3 @@ platform.whenReadyLang?.().then(lang=>{
  ui.waveWords=[strings.endless,strings.stream.split(' ').at(-1)]
  redraw()
 })
-platform.ready()
-requestAnimationFrame(frame)

@@ -160,6 +160,7 @@ function jewel(x,y,size){
  })
 }
 function press(x,y,amount,fn){
+ if(!amount)return fn()
  local(x,y,1,()=>{
   ctx.translate(0,3*amount)
   ctx.scale(1-.04*amount,1-.10*amount)
@@ -175,7 +176,7 @@ function icon(type,x,y,size,muted=false,pulse=1){
  }
  // Bake shadows at a fixed resolution, independent of press and hint animations.
  const side=size*1.6
- const stamp=bitmap('icon-'+type+size,side,side,3,()=>drawIcon(type,0,0,size,muted,image),
+ const stamp=bitmap('icon-'+type,side,side,2,()=>drawIcon(type,0,0,size,muted,image),
   type==='sound'?muted:image)
  const d=side*pulse
  ctx.drawImage(stamp,x-d/2,y-d/2,d,d)
@@ -302,10 +303,45 @@ function portraitLayout(W,H,step,tap){
   sy:top+size+boardGap+room*4,parkGap:parkGap+room*4,
   queueBottom:boosterTop-boosterGap-room*3}
 }
+function makeLayout(w,h){
+  const landscape=w/h>=1.26
+  const wide=landscape && w>=980 && h>=620
+  const compact=landscape && !wide
+  // On short screens scale the board separately from the touch controls.
+  const s=wide?Math.min(w/1220,h/720):compact?
+   Math.min(w/720,h/344,1.3):Math.min(w/360,h/560,Math.max(1,h/730))
+  const W=w/s,H=h/s,c=W/2
+  const base=wide?(H-720)/2:0
+  const tap=Math.max(40,44/s),pill=Math.max(wide?34:38,44/s)
+  const step=wide?67:Math.max(compact?49:44,44/s)
+  const portrait=landscape?null:portraitLayout(W,H,step,tap)
+  const top=wide?base+157:compact?62:portrait.top
+  const ph=wide?116:compact?68:portrait.ph
+  const size=wide?528:compact?Math.min(H-72,W-2*(Math.max(198,220/s)+19)):portrait.size
+  const sw=wide?276:compact?Math.min(Math.max(245,220/s),c-size/2-18):Math.min(W-24,420)
+  const left=wide?c-592:c-size/2-10-sw
+  const right=wide?c+316:c+size/2+10
+  const mid=landscape?right+sw/2:c
+  const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):portrait.ty
+  const a=wide?54:40
+  const headerKey=landscape?key:portraitKey
+  // Keep the outermost controls away from the screen edge: their hit boxes
+  // used to graze it by two pixels on a 360 px phone.
+  const hp=wide?0:Math.max(0,4.5/s)
+  const mw=wide?168:a,mx=wide?right-30:step*1.55-mw/2+hp
+  // One fixed order on every screen: Map, Sound, Restart. Each key gets its
+  // own slot so neighbours can never swap places between layouts.
+  const slotsX=headerButtons.map((name,i)=>{
+   if(wide)return i===0?mx+a/2-step:right+sw-27-(2-i)*step
+   return i===0?step*.55+hp:W-step*(2.55-i)-hp
+  })
+  return {w,h,landscape,wide,compact,s,W,H,c,base,tap,pill,step,portrait,top,ph,size,sw,left,right,mid,btm,ty,a,headerKey,hp,mw,mx,slotsX}
+}
 export class UI{
  constructor(renderer,strings){
   this.r=renderer;this.l=strings
   this.hits=[]
+  this.targets=[]
   this.links=new Map()
   this.titleWords=strings.title.split(' ')
   this.waveWords=[strings.endless,strings.stream.split(' ').at(-1)]
@@ -326,7 +362,10 @@ export class UI{
   // can leave a 1e-14 px sliver that reads as an overlap. Snap the edges.
   const k=this.scale,r=v=>Math.round(v*100)/100
   const x0=r(x*k),y0=r(y*k)
-  this.hits.push({action,x:x0,y:y0,w:r((x+w)*k)-x0,h:r((y+h)*k)-y0,value})
+  const b=this.targets[this.hits.length]??={}
+  b.action=action;b.value=value;b.x=x0;b.y=y0
+  b.w=r((x+w)*k)-x0;b.h=r((y+h)*k)-y0
+  this.hits.push(b)
  }
  guide(x,y,w,step,headerBottom){
   const lines=step===1?this.l.aimGuide:this.l.parkGuide
@@ -343,31 +382,87 @@ export class UI{
   this.add('close',bx,Math.max(headerBottom,y-h/2),skip,h,'guide')
  }
  draw(e,t,dt,progress){
-  this.hits.length=0
-  this.r.begin(dt,e.level,t)
-  const {w,h}=this.r,L=this.l,id=e.level.id
-  const landscape=w/h>=1.26
-  const wide=landscape && w>=980 && h>=620
-  const compact=landscape && !wide
-  // On short screens scale the board separately from the touch controls.
-  const s=this.scale=wide?Math.min(w/1220,h/720):compact?
-   Math.min(w/720,h/344,1.3):Math.min(w/360,h/560,Math.max(1,h/730))
-  const W=w/s,H=h/s,c=W/2
+  this.r.advanceEffects(dt)
+  const {w,h}=this.r,L=this.l
+  if(this.layout?.w!==w || this.layout.h!==h || this.layout.dpr!==this.r.dpr){
+   this.layout=makeLayout(w,h)
+   this.layout.dpr=this.r.dpr
+   this.backdrop=this.hud=null
+  }
+  const {landscape,wide,s,W,H,c,top,size}=this.layout
+  this.scale=s
+  if(!this.modal)this.backdrop=null
+  if(!this.backdrop){
+   this.r.scenery(e.level,t)
+   local(0,0,s,()=>{
+    this.r.board(e,c-size/2,top,size,t,!landscape)
+    this.drawControls(e,t,dt,progress)
+   })
+   if(this.modal){
+    // Freeze the finished board once. Map scrolling and win fireworks only
+    // need a blit under the overlay, even on a large Retina canvas.
+    const canvas=this.r.canvas
+    const bg=this.backdrop=document.createElement('canvas')
+    bg.width=canvas.width;bg.height=canvas.height
+    bg.getContext('2d',{alpha:false}).drawImage(canvas,0,0)
+   }
+  }else ctx.drawImage(this.backdrop,0,0,w,h)
+  if(!this.modal && !(e.magnet && this.until>t && this.notice==='noAd'))return
   local(0,0,s,()=>{
-   const base=wide?(H-720)/2:0
-   const tap=Math.max(40,44/s),pill=Math.max(wide?34:38,44/s)
-   const step=wide?67:Math.max(compact?49:44,44/s)
-   const portrait=landscape?null:portraitLayout(W,H,step,tap)
-   const top=wide?base+157:compact?62:portrait.top
-   const ph=wide?116:compact?68:portrait.ph
-   const size=wide?528:compact?Math.min(H-72,W-2*(Math.max(198,220/s)+19)):portrait.size
-   const sw=wide?276:compact?Math.min(Math.max(245,220/s),c-size/2-18):Math.min(W-24,420)
-   const left=wide?c-592:c-size/2-10-sw
-   const right=wide?c+316:c+size/2+10
-   const mid=landscape?right+sw/2:c
-   const btm=top+size,ty=wide?base+70:compact?Math.max(27,22/s):portrait.ty
+   if(this.modal){
+    // Keep result buttons at full CSS size on scaled-down boards.
+    const zoom=this.modal==='map'?s:Math.max(s,1)
+    this.scale=zoom
+    local(0,0,zoom/s,()=>this.overlay(e,w/zoom,h/zoom,wide,progress))
+    this.scale=s
+   }
+   if(this.modal==='win')this.r.fireworks(c,H/2,W,H)
+   if(this.until>t && this.notice==='noAd' && (this.modal || e.magnet)){
+    panel(c-149,H/2-36,298,54,18)
+    label(L.noAd,c,H/2-10,15,ink)
+   }
+  })
+ }
+ drawControls(e,t,dt,progress){
+  // Event draws (dt=0) are synchronous: keep the hit targets current even
+  // between two taps. During gameplay reuse the pixels and hit list together.
+  if(this.lesson===2 && t>=this.lessonUntil)this.lesson=0
+  const animated=this.modal || e.magnet || (this.hintRequested && e.hint!=null) ||
+   e.s.park.length===e.s.capacity-1 || t-this.pressed?.t<.17 ||
+   this.r.fx.some(f=>f.type==='miss' || f.type==='blocked' || f.type==='unlock')
+  const h=this.hud
+  if(!dt || animated || !h || h.hover!==this.hover || h.lesson!==this.lesson ||
+     h.notice!==(this.until>t) || h.sprites!==sprites.size || h.font!==document.fonts.status){
+   this.hud=null
+   if(!dt || animated)this.controls(e,t,progress)
+   else{
+    const canvas=this.r.paintHud(()=>this.controls(e,t,progress))
+    this.hud={canvas,hover:this.hover,lesson:this.lesson,notice:this.until>t,
+     sprites:sprites.size,font:document.fonts.status}
+   }
+  }
+  if(this.hud)ctx.drawImage(this.hud.canvas,0,0,this.layout.W,this.layout.H)
+  const {arrow,hintIcon,counter}=this
+  if(arrow)guideArrow(arrow.x,arrow.y,t,arrow.direction)
+  if(hintIcon){
+   const pulse=e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
+   icon('hint',hintIcon.x,hintIcon.y,hintIcon.size,false,pulse)
+  }
+  if(counter){
+   const {x,y,badge,bh}=counter
+   const hit=this.r.fx.findLast(f=>f.type==='pop' && f.age<.2)
+   local(x,y,hit?1+.12*Math.sin(hit.age*Math.PI/.2):1,()=>{
+    box(-badge/2,-bh/2,badge,bh,this.layout.landscape?9:10,gradient(-bh/2,bh,'#aa632f','#894520'))
+    label(e.count,0,0,this.layout.wide?23:16,'#fffde6',0,'center',ink,badge-4)
+   })
+  }
+ }
+ controls(e,t,progress){
+  this.hits.length=0
+  this.arrow=this.hintIcon=this.counter=null
+  const L=this.l,id=e.level.id
+  const {landscape,wide,compact,s,W,H,c,base,tap,pill,step,portrait,top,ph,size,sw,left,right,mid,btm,ty,a,headerKey,hp,mw,mx,slotsX}=this.layout
    const wave=e.level.wave
-   if(this.lesson===2 && t>=this.lessonUntil)this.lesson=0
    const guide=this.lesson && !this.modal && !e.magnet && !(this.until>t)
    const feedback=!this.modal && this.until>t && this.feedback
    const useParking=feedback && !landscape && !e.s.park.length
@@ -386,21 +481,8 @@ export class UI{
     },first+last+document.fonts.status)
     ctx.drawImage(logoText,left+96,ty-56,246,112)
    }
-    const a=wide?54:40
-    const headerKey=landscape?key:portraitKey
-    // Keep the outermost controls away from the screen edge: their hit boxes
-    // used to graze it by two pixels on a 360 px phone.
-    const hp=wide?0:Math.max(0,4.5/s)
-    const mw=wide?168:a,mx=wide?right-30:step*1.55-mw/2+hp
-    // One fixed order on every screen: Map, Sound, Restart. Each key gets its
-    // own slot so neighbours can never swap places between layouts.
-    const slotsX=name=>{
-     const i=headerButtons.indexOf(name)
-     if(wide)return i===0?mx+a/2-step:right+sw-27-(2-i)*step
-     return i===0?step*.55+hp:W-step*(2.55-i)-hp
-    }
     headerButtons.forEach((name,i)=>{
-     const x=slotsX(name)
+     const x=slotsX[i]
      press(x,ty,this.squeeze(name,t),()=>{
       headerKey(x-a/2,ty-a/2,a,a,blue,a*.31,hudFrame)
       icon(name,x,ty,a*.62,!progress.sound)
@@ -452,13 +534,15 @@ export class UI{
     if(showDifficulty){
      // The plate hangs under the real glyph bottom, so descenders ("Кубок",
      // "Кегля") can never leave a sliver, and it never crosses the frame top.
-     const bw=badgeWidth,bh=20,ink=labelInk(title,wide?54:compact?29:23,room)
-     const y=Math.min(titleY+ink.bottom+5+bh/2,top-6-bh/2)
+     const bw=badgeWidth,bh=20
+     if(this.layout.title!==title || this.layout.font!==document.fonts.status){
+      this.layout.title=title;this.layout.font=document.fonts.status
+      this.layout.bottom=labelInk(title,54,room).bottom
+     }
+     const y=Math.min(titleY+this.layout.bottom+5+bh/2,top-6-bh/2)
      box(c-bw/2,y-bh/2,bw,bh,bh/2,gradient(y-bh/2,bh,'#ff8480','#f12655'),'#fff3cd',1.6)
      centeredLabel(L.hard,c,y,12,'white',1.5,'#b82653',bw-8)
     }
-    this.r.board(e,c-size/2,top,size,t,!landscape)
-   const hit=this.r.fx.findLast(f=>f.type==='pop' && f.age<.2)
    const banner=guide || (feedback && !useParking)
    if(banner){
     const x=wide?mid:compact?left+sw/2:c
@@ -499,9 +583,10 @@ export class UI{
      const r=wide?6:3
      oval(dx+r+(wide?20:11)*k,cy+(wide?13:7),r,r,k<a?'#249cff':'#dcb283','#b47a4477',1)
     }
-    local(bx+badge/2,cy,hit && !i?1+.12*Math.sin(hit.age*Math.PI/.2):1,()=>{
+    if(!i)this.counter={x:bx+badge/2,y:cy,badge,bh}
+    else local(bx+badge/2,cy,1,()=>{
      box(-badge/2,-bh/2,badge,bh,landscape?9:10,gradient(-bh/2,bh,'#aa632f','#894520'))
-     label(i?a+'/'+b:a,0,0,wide?23:16,'#fffde6',0,'center',ink,badge-4)
+     label(a+'/'+b,0,0,wide?23:16,'#fffde6',0,'center',ink,badge-4)
     })
    }
    const sy=wide?top+24:compact?68:portrait.sy
@@ -629,7 +714,7 @@ export class UI{
       this.turret(e,g,x,y,a,t,fw,height,enabled,cx-x,enabled && (full || blocked),rear)
       if(g.uid===aim){
        const direction=i===0?-1:1
-       guideArrow(x-direction*(fw/2-9),y+a*.12,t,direction)
+       this.arrow={x:x-direction*(fw/2-9),y:y+a*.12,direction}
       }
      })
      if(more){
@@ -689,8 +774,8 @@ export class UI{
        label(text,0,bh*.265,Math.max(9,size),'#fff',i?2:3,'center',border,room)
       },L[name]+document.fonts.status)
       ctx.drawImage(back,x-3,y-10,bw+6,bh+20)
-      const pulse=i===0 && e.ready && progress.charges.hint?1+.055*Math.sin(t*4):1
-      icon(name,x+bw/2,y+bh*.36,bh*(i===0?.68:.62),false,pulse)
+      if(i===0 && !this.squeeze(name,t))this.hintIcon={x:x+bw/2,y:y+bh*.36,size:bh*.68}
+      else icon(name,x+bw/2,y+bh*.36,bh*(i===0?.68:.62))
       const badgeX=x+bw-5,badgeY=y+5
       if(progress.charges[name]){
        const r=wide?13:9
@@ -707,19 +792,6 @@ export class UI{
     panel(c-170,btm-46,340,36,16)
     label(message,c,btm-28,message.length>40?11:14,ink,0,'center',ink,322)
    }
-   if(this.modal){
-    // Keep result buttons at full CSS size on scaled-down boards.
-    const zoom=this.modal==='map'?s:Math.max(s,1)
-    this.scale=zoom
-    local(0,0,zoom/s,()=>this.overlay(e,w/zoom,h/zoom,wide,progress))
-    this.scale=s
-   }
-   if(this.modal==='win')this.r.fireworks(c,H/2,W,H)
-   if(this.until>t && this.notice==='noAd' && (this.modal || e.magnet)){
-    panel(c-149,H/2-36,298,54,18)
-    label(L.noAd,c,H/2-10,15,ink)
-   }
-  })
  }
  turret(e,g,x,y,a,t,w,h,enabled,offset,muted,rear=false){
   const locked=g.lock>e.s.removed

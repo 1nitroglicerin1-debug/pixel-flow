@@ -458,12 +458,12 @@ function sky(w,h,k,wave){
    ctx.scale(w,h)
    box(-.5,-.56,1,1,0,glow(0,0,.59,'#a4ffffa3','#96faff00'))
   })
-  ctx.save()
-  ctx.filter='blur(3px)'
+  // Two translucent contours soften the edge on the half-size sky.
   for(const d of [0,1])for(const [b,z] of [[.31,1],[.35,.76],[.71,1.26],[.81,1.3]]){
-   cloud(w*d,h*(b-.024*d),u/565*z,portrait?.18:.56)
+   const y=h*(b-.024*d),scale=u/565*z
+   cloud(w*d,y,scale*1.05,portrait?.07:.23)
+   cloud(w*d,y,scale*.97,portrait?.12:.42)
   }
-  ctx.restore()
  }
  const x=w*(k===1?.83:.15),y=h*(k===1?.54:.24)
  const halo=ctx.createRadialGradient(x,y,0,x,y,u*.58)
@@ -525,7 +525,7 @@ export function bitmap(name,w,h,scale,draw,version){
  const cached=art.get(name)
  const width=Math.ceil(w*scale),height=Math.ceil(h*scale)
  const c=cached?.canvas??document.createElement('canvas')
- if(cached && c.width===width && c.height===height && cached.version===version)return c
+ if(cached && c.width===width && c.height===height && cached.w===w && cached.h===h && cached.version===version)return c
  c.width=width;c.height=height
  const screen=ctx
  try{
@@ -534,7 +534,7 @@ export function bitmap(name,w,h,scale,draw,version){
   ctx.lineJoin=ctx.lineCap='round'
   draw()
  }finally{ctx=screen}
- art.set(name,{canvas:c,version})
+ art.set(name,{canvas:c,w,h,version})
  return c
 }
 function boardFrame(){
@@ -560,6 +560,25 @@ function beltSegment(){
 // In the board's 1000-unit square, share the same grid and track with the effects.
 const standardBoard={inset:128,track:63,belt:1}
 const portraitBoard={inset:96,track:53,belt:.8}
+// All boards of this shape share the same local track. Consumers unpack
+// the result immediately, so guns and effects can reuse one scratch point.
+function boardPath(n,portrait){
+ const {inset,track,belt}=portrait?portraitBoard:standardBoard
+ const unit=(1000-2*inset)/n,far=1000-track
+ const grid=Array.from({length:n},(_,i)=>inset+(i+.5)*unit)
+ const point={x:0,y:0,angle:0}
+ function position(p){
+  p=Math.max(0,Math.min(p,4*(n+1)))
+  const side=Math.floor(p/(n+1))%4,k=p%(n+1)
+  const z=k<1?track+(grid[0]-track)*k:k>n?grid[n-1]+(far-grid[n-1])*(k-n):inset+(k-.5)*unit
+  const corner=k<1 && p>=1?(k-1)/2:k>n?(k-n)/2:0
+  point.angle=-(side+corner)*Math.PI/2
+  point.x=side===0?z:side===1?far:side===2?1000-z:track
+  point.y=side===0?far:side===1?1000-z:side===2?track:z
+  return point
+ }
+ return {n,portrait,inset,track,belt,far,unit,grid,position}
+}
 // Rotate one shared set of vertices per frame while keeping the lighting fixed.
 const gear=[],teeth=new Float64Array(80)
 for(let j=0;j<10;j++)for(const [f,r] of [[0,37],[.14,46],[.44,46],[.58,37]]){
@@ -573,69 +592,56 @@ export class Renderer{
   this.canvas=canvas
   ctx=canvas.getContext('2d',{alpha:false})
   this.fx=[]
-  this.budget=0
-  this.auto=0
-  this.cap=1
-  this.frameAvg=16.7
-   this.nextCheck=0
+  this.coarse=matchMedia('(pointer:coarse)')
  }
- // Full-resolution Retina buffers cost more than they show on a phone: the
- // board is a flat cartoon, so a pixel budget keeps the frame rate instead.
+ // Decide once per viewport. Slow frames (especially the first raster) must
+ // never feed back into canvas allocation or invalidate unrelated artwork.
  pick(w,h){
-  const native=Math.min(devicePixelRatio||1,2)
-  if(!this.budget){
-   const coarse=typeof matchMedia==='function' && matchMedia('(pointer:coarse)').matches
-   const cores=navigator.hardwareConcurrency||4,mem=navigator.deviceMemory||4
-   this.budget=!coarse?Infinity:cores>=8 && mem>=6?1.15e6:cores>=6?.85e6:.5e6
-  }
-  this.cap=Math.max(1,Math.min(native,Math.sqrt(this.budget/Math.max(1,w*h))))
-  if(!this.auto)this.auto=this.cap
-  this.auto=Math.min(this.auto,this.cap)
-  return Math.round(this.auto*100)/100
- }
-  // Measured frame gap. Slow hardware steps the buffer down once per window.
-  sampleFrame(ms){
-   if(ms<4 || ms>400)return
-   this.frameAvg+=(ms-this.frameAvg)*.08
-   if(this.nextCheck>0 && performance.now()<this.nextCheck)return
-   this.nextCheck=performance.now()+1500
-   const next=this.frameAvg>26?this.auto-.25:this.frameAvg<18.5?this.auto+.25:this.auto
-   this.setDpr(Math.max(1,Math.min(this.cap,next)))
-  }
- setDpr(value){
-  const d=Math.round(value*100)/100
-  if(d===this.auto)return
-  this.auto=d
-  const keep=this.dpr
-  this.dpr=null
-  this.resize()
-  if(this.dpr===null)this.dpr=keep
+  const budget=this.coarse.matches?250000:3000000
+  return Math.max(1,Math.min(devicePixelRatio||1,2,Math.sqrt(budget/(w*h))))
  }
  resize(){
   const c=this.canvas,{width:w,height:h}=c.getBoundingClientRect()
-  if(!w || !h)return
+  if(!w || !h)return false
   const d=this.pick(w,h)
-  if(w===this.w && h===this.h && d===this.dpr)return
+  if(w===this.w && h===this.h && d===this.dpr)return false
+  if(w!==this.w || h!==this.h)this.bg=null
   this.w=w;this.h=h;this.dpr=d
-  c.width=Math.round(w*d);c.height=Math.round(h*d)
-  ctx.setTransform(c.width/w,0,0,c.height/h,0,0)
+  const width=Math.round(w*d),height=Math.round(h*d)
+  if(c.width!==width)c.width=width
+  if(c.height!==height)c.height=height
+  ctx.setTransform(width/w,0,0,height/h,0,0)
   ctx.lineJoin=ctx.lineCap='round'
-  this.bg=null
-  art.clear();gradients.clear()
+  return true
+ }
+ // The HUD is transparent over the moving board. Reuse its backing store
+ // between updates, matching the screen transform even at fractional DPR.
+ paintHud(draw){
+  const screen=ctx,c=this.hud??=document.createElement('canvas')
+  if(c.width!==this.canvas.width)c.width=this.canvas.width
+  if(c.height!==this.canvas.height)c.height=this.canvas.height
+  try{
+   ctx=c.getContext('2d')
+   ctx.resetTransform()
+   ctx.clearRect(0,0,c.width,c.height)
+   ctx.setTransform(screen.getTransform())
+   ctx.lineJoin=ctx.lineCap='round'
+   draw()
+  }finally{ctx=screen}
+  return c
  }
  scenery(level,t){
   const k=level.wave?7:level.chapter,wave=level.wave||0
   if(!this.bg || k!==this.theme || wave!==this.wave){
    this.theme=k;this.wave=wave
-   const {width,height}=this.canvas,screen=ctx
+   const width=Math.ceil(this.w/2),height=Math.ceil(this.h/2),screen=ctx
    const c=this.bg??=typeof OffscreenCanvas==='function'?new OffscreenCanvas(width,height):
     Object.assign(document.createElement('canvas'),{width,height})
-   ctx=c.getContext('2d',{alpha:false})
-   ctx.save()
-   ctx.setTransform(screen.getTransform())
-   sky(this.w,this.h,k,wave)
-   ctx.restore()
-   ctx=screen
+   try{
+    ctx=c.getContext('2d',{alpha:false})
+    ctx.setTransform(width/this.w,0,0,height/this.h,0,0)
+    sky(this.w,this.h,k,wave)
+   }finally{ctx=screen}
   }
   ctx.drawImage(this.bg,0,0,this.w,this.h)
   for(let i=0;i<6;i++){
@@ -643,17 +649,16 @@ export class Renderer{
    spark(this.w*(.04+i*.183),this.h*(.16+(i*7%5)*.165)+Math.sin(p*.43)*10,6+4*Math.sin(p),'#ffffefdc')
   }
  }
- begin(dt,level,t){
-  this.scenery(level,t)
+ advanceEffects(dt){
   let alive=0
   for(const f of this.fx){
    f.age+=dt
-   if(f.age<(f.type==='win'?1.65:.46))this.fx[alive++]=f
+   if(f.age<(f.type==='win'?1.65:f.type==='unlock'?.6:.46))this.fx[alive++]=f
   }
   this.fx.length=alive
  }
  effect(type,data){
-  if(['win','launch','miss','blocked','pop','crack','burst'].includes(type))this.fx.push({type,...data,age:0,first:true})
+  if(['win','launch','miss','blocked','pop','crack','burst','unlock'].includes(type))this.fx.push({type,...data,age:0,first:true})
  }
  slotOffset(i,uid){
   const f=this.fx.findLast(v=>v.type==='miss' && v.slot===i && v.uid===uid)
@@ -715,12 +720,16 @@ export class Renderer{
    if(this.lastCells[i]===b)continue
    this.lastCells[i]=b
    const x=inset+(i%n+.5)*unit,y=inset+(Math.floor(i/n)+.5)*unit
-   local(x,y,unit/100,()=>{
+   // Bake the socket and each colour/armour combination once per tile size.
+   const armor=b?.armor?b.hp:0
+   const tilePixels=unit*this.plate.width/1000
+   const stamp=bitmap('tile-'+(b?b.c+armor:'empty'),100,100,2*tilePixels/100,()=>{
     box(-50,-50,100,100,0,'#ffdfa6')
     box(-46,-45,92,92,14,'#ffeab9')
     box(-46,-46,92,91,14,gradient(-46,91,'#e9bd8c','#f2c781','#f4c985'))
-    if(b)cube(0,0,99,paint[b.c],b.armor?b.hp:0)
+    if(b)cube(0,0,99,paint[b.c],armor)
    })
+   ctx.drawImage(stamp,x-unit/2,y-unit/2,unit,unit)
   }
   ctx=screen
   // Blit at native resolution, including on fractional landscape scales.
@@ -749,21 +758,9 @@ export class Renderer{
   }
  }
  board(e,x,y,size,t,portrait=false){
-  const {inset,track,belt}=portrait?portraitBoard:standardBoard
-  const {n,cells}=e.s,unit=(1000-2*inset)/n,far=1000-track
-  const grid=i=>inset+(i+.5)*unit
-  const center=i=>[grid(i%n),grid(Math.floor(i/n))]
-  const position=p=>{
-   p=Math.max(0,Math.min(p,4*(n+1)))
-   const side=Math.floor(p/(n+1))%4,k=p%(n+1)
-   const z=k<1?track+(grid(0)-track)*k:k>n?grid(n-1)+(far-grid(n-1))*(k-n):grid(k-1)
-   // Turn between the last ray on one side and the first ray on the next.
-   const corner=k<1 && p>=1?(k-1)/2:k>n?(k-n)/2:0
-   const angle=-(side+corner)*Math.PI/2
-   const x=side===0?z:side===1?far:side===2?1000-z:track
-   const y=side===0?far:side===1?1000-z:side===2?track:z
-   return [x,y,angle]
-  }
+  const {n,cells}=e.s
+  if(this.path?.n!==n || this.path.portrait!==portrait)this.path=boardPath(n,portrait)
+  const {inset,track,belt,far,unit,grid,position}=this.path
   const shock=this.fx.find(f=>f.type==='crack' && f.age<.12)
   const kick=shock?Math.sin(95*shock.age)*(.12-shock.age)*size*.05:0
   local(x+kick,y-kick*.7,size/1000,()=>{
@@ -773,10 +770,10 @@ export class Renderer{
    const segment=bitmap('belt',74,86,scale,beltSegment)
    const plate=bitmap('plate',74,86,scale,beltPlate)
    const arrow=bitmap('arrow',74,86,scale,beltArrow)
-   const beltY=far-499-43*belt
+   const beltY=far-499-43*belt,start=-410+(t*.72)%1*68
    for(let k=0;k<4;k++)local(500,500,1,()=>{
     for(let i=0;i<13;i++){
-     const a=-410+(i+(t*.72)%1)*68
+     const a=start+i*68
      const edge=(portrait?404:387)-Math.abs(a)
      if(edge<0)continue
      ctx.drawImage(edge>=12?segment:plate,a-37,beltY,74,86*belt)
@@ -805,10 +802,10 @@ export class Renderer{
    this.tiles(cells,n,transform,inset)
    for(const g of e.active){
     if(g.pos<0)continue
-    const [a,b,r]=position(g.pos)
+    const {x:a,y:b,angle:r}=position(g.pos)
     const i=e.target(g)
     if(i>=0){
-     const [u,v]=center(i)
+     const u=grid[i%n],v=grid[Math.floor(i/n)]
      box(u-unit*.45,v-unit*.45,.9*unit,.9*unit,unit*.09,null,'#fff',5)
      poly([a,b,u,v],null,'#ffffff69',3)
     }
@@ -829,8 +826,8 @@ export class Renderer{
    }
    for(const f of this.fx){
     if(f.type!=='pop' && f.type!=='crack' && f.type!=='burst')continue
-    const [a,b,angle]=position(f.j??f.pos)
-    const [u,v]=f.i==null?[a,b]:center(f.i),z=f.age/.46
+    const {x:a,y:b,angle}=position(f.j??f.pos)
+    const u=f.i==null?a:grid[f.i%n],v=f.i==null?b:grid[Math.floor(f.i/n)],z=f.age/.46
     const mx=a+Math.sin(angle)*69*belt,my=b-Math.cos(angle)*69*belt
     ctx.save()
     if(f.i!=null && (f.first || f.age<.11)){

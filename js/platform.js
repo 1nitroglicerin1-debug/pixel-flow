@@ -112,31 +112,33 @@ class YandexAdapter extends LocalAdapter{
    }catch{}
   }
   get platformPaused(){return this.paused}
-  waitForSdk(){
-  if(this.pending)return this.pending
-  this.pending=(async()=>{
-   try{
-    const until=performance.now()+SDK_WAIT
-    await new Promise(resolve=>{
-     const check=()=>{
-      if(window.YaGames?.init || document.readyState==='complete' || performance.now()>=until)return resolve()
-      setTimeout(check,60)
-     }
-     check()
-    })
-    if(!window.YaGames?.init)return null
-    const sdk=await Promise.race([
-     Promise.resolve().then(()=>window.YaGames.init()),
-     new Promise(resolve=>setTimeout(()=>resolve(null),SDK_WAIT))
-    ])
-    if(!sdk)return null
-    this.sdk=sdk
-    this.subscribePause(sdk)
-    if(this.readyAsked)this.markReady()
-    if(this.gameplayAsked)this.startGameplay()
-    return sdk
-   }catch{return null}
-  })()
+ async connect(){
+  try{
+   if(!window.YaGames?.init && document.readyState!=='complete'){
+    await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}))
+   }
+   const sdk=await window.YaGames?.init?.()
+   if(!sdk)return null
+   this.sdk=sdk
+   this.subscribePause(sdk)
+   if(this.readyAsked)this.markReady()
+   if(this.gameplayAsked)this.startGameplay()
+   if(this.bannerWanted!==null)this.syncBanner()
+   return sdk
+  }catch{return null}
+ }
+ waitForSdk(){
+  if(this.sdk)return Promise.resolve(this.sdk)
+  if(!this.pending){
+   // Bound interactive ad waits, but keep the one real connection alive for
+   // LoadingAPI, pause events, language and sticky even after the fallback.
+   this.connection=this.connect()
+   let timer
+   this.pending=Promise.race([
+    this.connection,
+    new Promise(resolve=>{timer=setTimeout(()=>resolve(null),SDK_WAIT)})
+   ]).finally(()=>clearTimeout(timer))
+  }
   return this.pending
  }
  init(){return this.waitForSdk()}
@@ -144,6 +146,7 @@ class YandexAdapter extends LocalAdapter{
  startGameplay(){try{this.sdk?.features?.GameplayAPI?.start?.()}catch{}}
  stopGameplay(){try{this.sdk?.features?.GameplayAPI?.stop?.()}catch{}}
  ready(){
+  if(this.readyAsked)return
   this.readyAsked=true
   if(this.sdk)this.markReady()
   else this.waitForSdk()
@@ -154,12 +157,13 @@ class YandexAdapter extends LocalAdapter{
   else this.waitForSdk()
  }
  gameplayStop(){
+  if(!this.gameplayAsked)return
   this.gameplayAsked=false
   if(this.sdk)this.stopGameplay()
  }
  whenReadyLang(){
-  if(this.sdk)return Promise.resolve(this.sdk.environment?.i18n?.lang||null)
-  return this.waitForSdk().then(sdk=>sdk?.environment?.i18n?.lang||null)
+  this.waitForSdk()
+  return this.connection.then(sdk=>sdk?.environment?.i18n?.lang||null)
  }
  getLang(){return this.sdk?.environment?.i18n?.lang||super.getLang()}
  // Single funnel for every platform ad: the promise resolves to true only when
@@ -204,35 +208,33 @@ class YandexAdapter extends LocalAdapter{
   if(!sdk?.adv?.showFullscreenAdv)return false
   return this.ad('showFullscreenAdv',null,null,AD_WATCHDOG.fullscreen)
  }
-  // Sticky banner is best effort: any refusal, limit or missing method is a no-op.
-  // The requested state is remembered before the SDK call, so a resize storm can
-  // never spam show/hide while the network answer is still in flight.
-  async showBanner(){
-   if(this.bannerWanted===true)return true
-   this.bannerWanted=true
-   const sdk=this.sdk||await this.waitForSdk()
-   try{
-    const adv=sdk?.adv
-    if(typeof adv?.showBannerAdv!=='function')return false
-    if(typeof adv.getBannerAdvStatus==='function'){
-     const status=await adv.getBannerAdvStatus()
-     if(status?.stickyAdvIsShowing)return true
-    }
-    await adv.showBannerAdv()
-    return true
-   }catch{return false}
+ // Keep only the latest request while the SDK connects or a banner call
+ // is in flight. A late connection applies the current orientation once.
+ showBanner(){return this.setBanner(true)}
+ hideBanner(){return this.setBanner(false)}
+ setBanner(want){
+  if(this.bannerWanted===want)return
+  this.bannerWanted=want
+  if(!this.sdk){this.waitForSdk();return}
+  return this.syncBanner()
+ }
+ async syncBanner(){
+  if(this.bannerPending)return
+  this.bannerPending=true
+  const want=this.bannerWanted,adv=this.sdk.adv
+  try{
+   if(!want)return await adv?.hideBannerAdv?.()
+   if(!adv?.showBannerAdv)return false
+   const status=await adv.getBannerAdvStatus?.()
+   if(!this.bannerWanted || status?.stickyAdvIsShowing)return
+   await adv.showBannerAdv()
+   return true
+  }catch{return false}
+  finally{
+   this.bannerPending=false
+   if(this.bannerWanted!==want)this.syncBanner()
   }
-  // hideBannerAdv is safe to call even when nothing is showing: the platform
-  // answers with a reason instead of throwing, and the call is guarded anyway.
-  async hideBanner(){
-   this.bannerWanted=false
-   const sdk=this.sdk||await this.waitForSdk()
-   try{
-    const adv=sdk?.adv
-    if(typeof adv?.hideBannerAdv!=='function')return
-    await adv.hideBannerAdv()
-   }catch{}
-  }
+ }
   async showRewarded(cb,cancel){
    // With a real platform present but no rewarded video method, cancel inside
    // the adapter instead of falling through to the local debug dialog.

@@ -3,22 +3,28 @@ export class Effects{
  paused=false
  last=0
  chain=0
- unlock(){
+ // Allocate the audio graph in idle time. Only a user gesture may resume it.
+ prepare(){
   try{
    if(!this.ctx){
     this.ctx=new (window.AudioContext||window.webkitAudioContext)()
     this.bus=this.ctx.createGain()
     this.bus.connect(this.ctx.destination)
     this.ctx.onstatechange=()=>{
-     if(this.ctx.state==='interrupted' && !this.paused && this.enabled)this.ctx.resume().catch(()=>{})
+     if(this.unlocked && this.ctx.state==='interrupted' && !this.paused && this.enabled)this.ctx.resume().catch(()=>{})
     }
+    if(!this.unlocked && this.ctx.state==='running')this.ctx.suspend().catch(()=>{})
    }
-   this.sync()
-  }catch{}
+  }catch{this.ctx=null}
+ }
+ unlock(){
+  this.unlocked=true
+  this.prepare()
+  this.sync()
  }
  sync(){
   const c=this.ctx
-  if(!c)return
+  if(!c || !this.unlocked)return
   const mute=this.paused || !this.enabled
   this.bus.gain.value=mute?0:.32
   if(mute && c.state==='running')c.suspend().catch(()=>{})

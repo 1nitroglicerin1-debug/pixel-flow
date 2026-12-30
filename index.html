@@ -8,14 +8,18 @@
 <!-- Яндекс Игры SDK: локальный путь платформы. async, чтобы не задерживать первый кадр. -->
 <script async src="/sdk.js"></script>
 <!-- Единая версия статики: после обновления ZIP превью Яндекса не смешивает старые css/js с новыми. -->
-<link rel="stylesheet" href="css/styles.css?v=20261228.2">
+<link rel="preload" href="fonts/Nunito-Black.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/styles.css?v=20261230.1">
 <title>Блок Бум</title>
 </head>
 <body>
 <canvas id="game"></canvas>
 <script type="importmap">
- {"imports":{"./js/main.js":"./js/main.js?v=20261228.2","./js/ui.js":"./js/ui.js?v=20261228.2","./js/renderer.js":"./js/renderer.js?v=20261228.2","./js/assets.js":"./js/assets.js?v=20261228.2","./js/platform.js":"./js/platform.js?v=20261228.2","./js/i18n.js":"./js/i18n.js?v=20261228.2","./js/levels.js":"./js/levels.js?v=20261228.2","./js/endless.js":"./js/endless.js?v=20261228.2","./js/engine.js":"./js/engine.js?v=20261228.2","./js/solver.js":"./js/solver.js?v=20261228.2","./js/audio.js":"./js/audio.js?v=20261228.2","./js/recipes.js":"./js/recipes.js?v=20261228.2","./js/config.js":"./js/config.js?v=20261228.2"}}
+ {"imports":{"./js/main.js":"./js/main.js?v=20261230.1","./js/ui.js":"./js/ui.js?v=20261230.1","./js/renderer.js":"./js/renderer.js?v=20261230.1","./js/assets.js":"./js/assets.js?v=20261230.1","./js/platform.js":"./js/platform.js?v=20261230.1","./js/i18n.js":"./js/i18n.js?v=20261230.1","./js/levels.js":"./js/levels.js?v=20261230.1","./js/endless.js":"./js/endless.js?v=20261230.1","./js/engine.js":"./js/engine.js?v=20261230.1","./js/solver.js":"./js/solver.js?v=20261230.1","./js/audio.js":"./js/audio.js?v=20261230.1","./js/recipes.js":"./js/recipes.js?v=20261230.1","./js/config.js":"./js/config.js?v=20261230.1"}}
 </script>
-<script type="module" src="js/main.js?v=20261228.2"></script>
+<link rel="modulepreload" href="js/ui.js?v=20261230.1">
+<link rel="modulepreload" href="js/renderer.js?v=20261230.1">
+<script type="module" src="js/main.js?v=20261230.1"></script>
+<script type="module" async src="js/assets.js?v=20261230.1"></script>
 </body>
 </html>

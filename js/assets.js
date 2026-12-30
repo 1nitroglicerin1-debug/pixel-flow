@@ -64,7 +64,7 @@ function load(name){
  })
 }
 
-export async function preloadAssets(){
+async function preloadAssets(){
  // Slow images can still replace the fallback on a later frame.
  let timer
  await Promise.race([
@@ -73,3 +73,7 @@ export async function preloadAssets(){
  ])
  clearTimeout(timer)
 }
+
+// Start fetching in parallel with the rest of the module graph. The entry
+// point imports the same module, so there is only one batch of requests.
+export const assetsReady=preloadAssets().catch(()=>{})
